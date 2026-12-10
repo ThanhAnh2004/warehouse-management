@@ -10,12 +10,14 @@ import {
   Inject,
   UseGuards,
   BadRequestException,
+  Request,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import { AuthGuard } from '../auth/auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions, RequireAnyPermissions } from '../common/decorators/permissions.decorator';
+import { resolveActorName } from '../common/utils/actor.util';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 @ApiTags('Procurement')
@@ -155,8 +157,13 @@ export class ProcurementController {
 
   @RequirePermissions('procurement:receive')
   @Post('purchase-orders/:id/receive')
-  async receivePO(@Param('id') id: string) {
-    return firstValueFrom(this.procurementClient.send('procurement.po.receive', id));
+  async receivePO(@Param('id') id: string, @Request() req) {
+    return firstValueFrom(
+      this.procurementClient.send('procurement.po.receive', {
+        id,
+        createdBy: resolveActorName(req.user),
+      }),
+    );
   }
 
   @RequirePermissions('procurement:create')

@@ -146,9 +146,12 @@ export class UsersService implements OnModuleInit {
 
     // Seed Roles: always ensure Root Admin has isSystemAdmin & all permissions (preserving renamed role name); create Manager/Staff only on fresh install
     const existingRolesCount = await this.roleModel.countDocuments().exec();
-    const rootAdminExisting = await this.roleModel
-      .findOne({ $or: [{ isSystemAdmin: true }, { name: 'Admin' }, { name: /^Quản trị viên$/i }] })
-      .exec();
+    let rootAdminExisting = await this.roleModel.findOne({ isSystemAdmin: true }).exec();
+    if (!rootAdminExisting) {
+      rootAdminExisting = await this.roleModel
+        .findOne({ $or: [{ name: /^Quản trị viên$/i }, { name: 'Admin' }] })
+        .exec();
+    }
 
     if (!rootAdminExisting) {
       await new this.roleModel({ ...defaultRoles[0], isSystemAdmin: true }).save();
@@ -242,16 +245,24 @@ export class UsersService implements OnModuleInit {
     });
   }
 
-  private isRootAdminRole(roleObj: { name?: string; isSystemAdmin?: boolean } | null | undefined): boolean {
+  private async isRootAdminRole(roleObj: { name?: string; isSystemAdmin?: boolean } | null | undefined): Promise<boolean> {
     if (!roleObj) return false;
-    return Boolean(roleObj.isSystemAdmin) || /^(admin|quản trị viên)$/i.test((roleObj.name || '').trim());
+    if (roleObj.isSystemAdmin) return true;
+    // Chỉ fallback theo tên nếu trong DB chưa có vai trò nào được đánh dấu isSystemAdmin
+    const hasExplicitRoot = await this.roleModel.exists({ isSystemAdmin: true }).exec();
+    if (hasExplicitRoot) return false;
+    return /^(admin|quản trị viên)$/i.test((roleObj.name || '').trim());
   }
 
   async isRootAdminRoleName(roleName?: string): Promise<boolean> {
     if (!roleName) return false;
-    if (/^(admin|quản trị viên)$/i.test(roleName.trim())) return true;
     const roleObj = await this.roleModel.findOne({ name: roleName }).exec();
-    return Boolean(roleObj?.isSystemAdmin);
+    if (roleObj) {
+      return this.isRootAdminRole(roleObj);
+    }
+    const hasExplicitRoot = await this.roleModel.exists({ isSystemAdmin: true }).exec();
+    if (hasExplicitRoot) return false;
+    return /^(admin|quản trị viên)$/i.test(roleName.trim());
   }
 
   async updateRole(name: string, updateData: { newName?: string; permissions?: string[]; description?: string }) {
@@ -260,7 +271,7 @@ export class UsersService implements OnModuleInit {
       return { success: false, message: `Không tìm thấy vai trò "${name}".` };
     }
 
-    const isRootAdmin = this.isRootAdminRole(existing);
+    const isRootAdmin = await this.isRootAdminRole(existing);
     const update: any = {};
     const targetName = updateData.newName !== undefined ? updateData.newName.trim() : name;
 
@@ -345,7 +356,7 @@ export class UsersService implements OnModuleInit {
     if (!targetRole) {
       return { success: false, message: `Không tìm thấy vai trò "${name}".` };
     }
-    if (this.isRootAdminRole(targetRole)) {
+    if (await this.isRootAdminRole(targetRole)) {
       return { success: false, message: 'Không thể xóa vai trò Quản trị viên hệ thống.' };
     }
 
