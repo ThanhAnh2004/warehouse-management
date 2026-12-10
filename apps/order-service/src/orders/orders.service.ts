@@ -28,8 +28,22 @@ export class OrdersService {
 
   async createOrder(dto: CreateOrderDto): Promise<Order | null> {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const count = await this.orderRepository.count();
-    const orderNumber = `ORD-${today}-${String(count + 1).padStart(3, '0')}`;
+    const prefix = `ORD-${today}-`;
+    const todayOrders = await this.orderRepository
+      .createQueryBuilder('o')
+      .select(['o.id', 'o.orderNumber'])
+      .where('o.orderNumber LIKE :prefix', { prefix: `${prefix}%` })
+      .getMany();
+    const maxSeq = todayOrders.reduce((max, row) => {
+      const suffix = parseInt((row.orderNumber || '').slice(prefix.length), 10);
+      return Number.isFinite(suffix) && suffix > max ? suffix : max;
+    }, 0);
+    let seq = maxSeq + 1;
+    let orderNumber = `${prefix}${String(seq).padStart(3, '0')}`;
+    while (await this.orderRepository.findOne({ where: { orderNumber } })) {
+      seq += 1;
+      orderNumber = `${prefix}${String(seq).padStart(3, '0')}`;
+    }
 
     const shippingFee = Number(dto.shippingFee) || (dto.priority === 'HIGH' ? 100000 : 50000);
     const itemsTotal = (dto.items || []).reduce(
@@ -123,15 +137,12 @@ export class OrdersService {
       savedOrder.status = OrderStatus.ALLOCATED;
       sagaTrace.push({
         step: 'SAGA_ALLOCATED',
-        action: 'Tất cả sản phẩm đã được khóa tồn kho an toàn (100% Allocated). Sinh phiếu soạn hàng.',
+        action: 'Tất cả sản phẩm đã được giữ chỗ tồn kho an toàn. Đơn hàng sẵn sàng xuất kho qua Cửa 02.',
         status: 'SUCCESS',
         timestamp: new Date().toISOString(),
       });
       savedOrder.sagaTrace = sagaTrace;
       await this.orderRepository.save(savedOrder);
-
-      // Tự động tạo PickList phân theo vị trí kệ
-      await this.generatePickList(savedOrder);
     } else {
       // --- SAGA COMPENSATION (BÙ TRỪ): MỞ KHÓA TỒN KHO ĐÃ GIỮ ---
       for (const rev of reservedItems) {
@@ -145,7 +156,7 @@ export class OrdersService {
       savedOrder.status = OrderStatus.OUT_OF_STOCK;
       sagaTrace.push({
         step: 'SAGA_COMPENSATED',
-        action: `Giao dịch bù trừ kích hoạt: Mở khóa hàng trả lại kho. Lý do: ${failureReason}`,
+        action: `Tự động hoàn trả tồn kho đã giữ do thiếu hàng. Lý do: ${failureReason}`,
         status: 'FAILED',
         timestamp: new Date().toISOString(),
       });
@@ -199,7 +210,13 @@ export class OrdersService {
       .orderBy('order.createdAt', 'DESC');
 
     if (query.status && query.status !== 'ALL') {
-      qb.andWhere('order.status = :status', { status: query.status });
+      if (query.status === 'READY') {
+        qb.andWhere('order.status IN (:...readyStatuses)', {
+          readyStatuses: [OrderStatus.ALLOCATED, OrderStatus.PICKING, OrderStatus.PACKED],
+        });
+      } else {
+        qb.andWhere('order.status = :status', { status: query.status });
+      }
     }
 
     if (query.search) {
@@ -290,9 +307,21 @@ export class OrdersService {
     return item;
   }
 
-  async dispatchOrder(orderId: string): Promise<Order | null> {
+  async dispatchOrder(orderId: string, createdBy?: string): Promise<Order | null> {
     const order = await this.findOneOrder(orderId);
     if (!order) return null;
+
+    if (order.status === OrderStatus.DISPATCHED) {
+      return order;
+    }
+    const dispatchableStatuses = [
+      OrderStatus.ALLOCATED,
+      OrderStatus.PICKING,
+      OrderStatus.PACKED,
+    ];
+    if (!dispatchableStatuses.includes(order.status)) {
+      throw new Error('Đơn hàng hiện không ở trạng thái sẵn sàng xuất kho.');
+    }
 
     // Trừ kho thực tế trong inventory service
     for (const item of order.items || []) {
@@ -302,6 +331,7 @@ export class OrdersService {
             productId: item.productId,
             quantity: item.quantity,
             orderNumber: order.orderNumber,
+            createdBy,
           }),
         );
       } catch (err: any) {
@@ -314,7 +344,7 @@ export class OrdersService {
       order.sagaTrace.push({
         step: 'ORDER_DISPATCHED',
         action:
-          'Đã xuất kho thực tế qua [CẢNG A] CỬA XUẤT HÀNG (CỬA 02 - OUT). Hoàn tất toàn bộ chu trình Saga.',
+          'Đã xuất kho thực tế qua Cửa Xuất Hàng (Cửa 02). Hoàn tất đơn hàng.',
         status: 'SUCCESS',
         timestamp: new Date().toISOString(),
       });
@@ -330,7 +360,7 @@ export class OrdersService {
       return { success: false, message: 'Không tìm thấy đơn hàng.' };
     }
     if (order.status === OrderStatus.DISPATCHED) {
-      return { success: false, message: 'Đơn hàng đã xuất xưởng Cửa 02, không thể hủy.' };
+      return { success: false, message: 'Đơn hàng đã xuất kho Cửa 02, không thể hủy.' };
     }
     if (order.status === OrderStatus.CANCELLED) {
       return { success: false, message: 'Đơn hàng đã được hủy trước đó.' };
@@ -374,7 +404,7 @@ export class OrdersService {
     sagaTrace.push({
       step: 'ORDER_CANCELLED',
       action:
-        'Đơn hàng đã hủy. Saga bù trừ hoàn trả toàn bộ tồn kho giữ chỗ về trạng thái khả dụng.',
+        'Đơn hàng đã được hủy và hoàn trả toàn bộ tồn kho giữ chỗ về kho.',
       status: 'FAILED',
       timestamp: new Date().toISOString(),
     });

@@ -137,12 +137,17 @@ export class NotificationService {
       const productName = item.name || item.productName || item.sku || item.productId;
       const message = `Sản phẩm ${productName} đã giảm xuống dưới mức tồn kho tối thiểu (Hiện tại: ${currentQty} / Tối thiểu: ${threshold}).`;
 
-      const existing = await this.alertModel
-        .findOne({ productId: item.productId, alertType: 'LOW_STOCK' })
-        .sort({ createdAt: -1 })
+      const existingList = await this.alertModel
+        .find({ productId: item.productId, alertType: 'LOW_STOCK' })
+        .sort({ updatedAt: -1, createdAt: -1 })
         .exec();
 
-      if (existing) {
+      if (existingList.length > 0) {
+        const existing = existingList[0];
+        if (existingList.length > 1) {
+          const dupIds = existingList.slice(1).map((d) => d._id);
+          await this.alertModel.deleteMany({ _id: { $in: dupIds } }).exec();
+        }
         const droppedLower = currentQty < (existing.currentStock ?? currentQty);
         existing.productName = productName;
         existing.currentStock = currentQty;

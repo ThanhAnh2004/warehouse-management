@@ -6,6 +6,7 @@ import { RequirePermissions, RequireAnyPermissions } from '../common/decorators/
 import { ApiBearerAuth, ApiTags, ApiQuery } from '@nestjs/swagger';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { firstValueFrom } from 'rxjs';
+import { resolveActorName } from '../common/utils/actor.util';
 
 @ApiTags('Transactions')
 @ApiBearerAuth('JWT-auth')
@@ -42,7 +43,7 @@ export class TransactionsController {
     const payload = {
       ...body,
       type: 'ADJUSTMENT',
-      createdBy: req.user.sub,
+      createdBy: resolveActorName(req.user),
     };
     return this.inventoryClient.send('transaction.create', payload);
   }
@@ -64,7 +65,7 @@ export class TransactionsController {
   createTransaction(@Body() body: CreateTransactionDto, @Request() req) {
     const payload = {
       ...body,
-      createdBy: req.user.sub,
+      createdBy: resolveActorName(req.user),
     };
     return this.inventoryClient.send('transaction.create', payload);
   }
