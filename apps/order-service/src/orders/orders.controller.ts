@@ -39,8 +39,10 @@ export class OrdersController {
   }
 
   @MessagePattern('order.dispatch')
-  async dispatchOrder(@Payload() orderId: string) {
-    return this.ordersService.dispatchOrder(orderId);
+  async dispatchOrder(@Payload() payload: string | { id: string; createdBy?: string }) {
+    const orderId = typeof payload === 'string' ? payload : payload?.id;
+    const createdBy = typeof payload === 'string' ? undefined : payload?.createdBy;
+    return this.ordersService.dispatchOrder(orderId, createdBy);
   }
 
   @MessagePattern('order.cancel')

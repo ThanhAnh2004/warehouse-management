@@ -81,11 +81,20 @@ export class TransactionsService implements OnModuleInit {
         throw new RpcException(`Sản phẩm với ID [${productId}] không tồn tại.`);
       }
 
+      const typeLabels: Record<string, string> = {
+        INBOUND: 'Nhập kho',
+        OUTBOUND: 'Xuất kho',
+        TRANSFER: 'Điều chuyển kệ',
+        ADJUSTMENT: 'Kiểm kê / Điều chỉnh',
+      };
+      const formatLoc = (loc?: string) =>
+        !loc || loc === 'DEFAULT_WAREHOUSE' ? 'Hàng chờ phân kệ' : `Kệ ${loc}`;
+
       const nowStr = new Date().toISOString();
       const stepLogs = [
         {
           step: 'INITIAL',
-          action: `Bắt đầu xử lý giao dịch [${type}] cho sản phẩm ${product.name} (SKU: ${product.sku})`,
+          action: `Bắt đầu xử lý giao dịch ${typeLabels[type] || type} cho sản phẩm ${product.name} (SKU: ${product.sku})`,
           status: 'SUCCESS' as const,
           timestamp: nowStr,
         },
@@ -98,7 +107,7 @@ export class TransactionsService implements OnModuleInit {
       if (options?.skipStockMutation) {
         stepLogs.push({
           step: 'STOCK_PUTAWAY_ACID',
-          action: `Phân bổ ${quantity} từ [${locationFrom || 'DEFAULT_WAREHOUSE'}] vào Kệ [${locationTo || DEFAULT_WAREHOUSE}] thành công.`,
+          action: `Phân bổ ${quantity} sản phẩm từ ${formatLoc(locationFrom)} vào ${formatLoc(locationTo || DEFAULT_WAREHOUSE)} thành công.`,
           status: 'SUCCESS',
           timestamp: new Date().toISOString(),
         });
@@ -117,7 +126,7 @@ export class TransactionsService implements OnModuleInit {
               locationId: locEntity?.id,
               currentQuantity: quantity,
               reservedQuantity: 0,
-              createdBy: createdBy || 'system',
+              createdBy: createdBy || 'Quản trị viên',
             });
           } else {
             inv.currentQuantity += quantity;
@@ -127,7 +136,7 @@ export class TransactionsService implements OnModuleInit {
 
           stepLogs.push({
             step: 'STOCK_INCREMENT_ACID',
-            action: `Nhập +${quantity} vào Kệ [${locCode}]. Tồn kho mới: ${inv.currentQuantity}`,
+            action: `Nhập +${quantity} vào ${formatLoc(locCode)}. Tồn kho mới: ${inv.currentQuantity}`,
             status: 'SUCCESS',
             timestamp: new Date().toISOString(),
           });
@@ -248,10 +257,10 @@ export class TransactionsService implements OnModuleInit {
         }
       }
 
-      // 3. Tạo bản ghi Saga Instance để lưu vết tiến trình cho giao diện
+      // 3. Tạo bản ghi lịch sử tiến trình để theo dõi trên giao diện
       stepLogs.push({
         step: 'COMPLETED',
-        action: `Giao dịch hoàn tất thành công nguyên khối (ACID Transaction Committed).`,
+        action: `Giao dịch hoàn tất thành công và đã được ghi nhận vào sổ kho.`,
         status: 'SUCCESS',
         timestamp: new Date().toISOString(),
       });
@@ -378,17 +387,21 @@ export class TransactionsService implements OnModuleInit {
     }
 
     if (payload.search) {
-      const s = `%${payload.search.trim()}%`;
+      const rawSearch = payload.search.trim();
+      const s = `%${rawSearch}%`;
+      // Hỗ trợ tìm theo mã giao dịch rút gọn dạng NK-261127-F8DD05 hoặc 6-8 ký tự đầu UUID
+      const shortCodeMatch = rawSearch.match(/^(?:NK|XK|DC|KK|GD)-(?:\d{6}-)?([0-9a-fA-F]{4,8})$/i);
+      const idSearch = shortCodeMatch ? `${shortCodeMatch[1]}%` : s;
       const searchProductIds = (payload as any).productIds || [];
       if (Array.isArray(searchProductIds) && searchProductIds.length > 0) {
         queryBuilder.andWhere(
-          '(tx.note ILIKE :s OR tx.productName ILIKE :s OR tx.productSku ILIKE :s OR CAST(tx.type AS text) ILIKE :s OR CAST(tx.status AS text) ILIKE :s OR tx.productId IN (:...searchProductIds))',
-          { s, searchProductIds }
+          '(tx.note ILIKE :s OR tx.productName ILIKE :s OR tx.productSku ILIKE :s OR tx.createdBy ILIKE :s OR CAST(tx.id AS text) ILIKE :idSearch OR CAST(tx.type AS text) ILIKE :s OR CAST(tx.status AS text) ILIKE :s OR tx.productId IN (:...searchProductIds))',
+          { s, idSearch, searchProductIds }
         );
       } else {
         queryBuilder.andWhere(
-          '(tx.note ILIKE :s OR tx.productName ILIKE :s OR tx.productSku ILIKE :s OR CAST(tx.type AS text) ILIKE :s OR CAST(tx.status AS text) ILIKE :s OR tx.productId ILIKE :s)',
-          { s }
+          '(tx.note ILIKE :s OR tx.productName ILIKE :s OR tx.productSku ILIKE :s OR tx.createdBy ILIKE :s OR CAST(tx.id AS text) ILIKE :idSearch OR CAST(tx.type AS text) ILIKE :s OR CAST(tx.status AS text) ILIKE :s OR tx.productId ILIKE :s)',
+          { s, idSearch }
         );
       }
     }
@@ -441,24 +454,30 @@ export class TransactionsService implements OnModuleInit {
     return { success: true, message: 'Đã xóa giao dịch thành công.' };
   }
 
-  // --- Hỗ trợ tương thích ngược cho giao diện Modal Saga ---
+  // --- Truy vấn nhật ký tiến trình xử lý giao dịch ---
   async getSagaByTransactionId(transactionId: string) {
     const saga = await this.sagaRepository.findOne({ where: { transactionId } });
     if (!saga) {
-      // Nếu là giao dịch cũ chưa có bản ghi saga, dựng bản ghi biểu diễn ACID thành công
+      // Nếu là giao dịch cũ chưa có bản ghi tiến trình, dựng lại nhật ký hoàn tất chuẩn
       const tx = await this.transactionRepository.findOne({ where: { id: transactionId } });
       if (!tx) return null;
+      const typeLabels: Record<string, string> = {
+        INBOUND: 'Nhập kho',
+        OUTBOUND: 'Xuất kho',
+        TRANSFER: 'Điều chuyển kệ',
+        ADJUSTMENT: 'Kiểm kê / Điều chỉnh',
+      };
       return {
-        id: `acid-${tx.id.slice(0, 8)}`,
+        id: `tx-${tx.id.slice(0, 8)}`,
         transactionId: tx.id,
         sagaType: tx.type,
         status: 'COMPLETED',
-        currentStep: 'COMPLETED (ACID)',
+        currentStep: 'COMPLETED',
         payload: { productId: tx.productId, type: tx.type, quantity: tx.quantity },
         stepLogs: [
-          { step: 'INITIAL', action: `Bắt đầu xử lý giao dịch [${tx.type}]`, status: 'SUCCESS', timestamp: tx.createdAt.toISOString() },
-          { step: 'ACID_EXECUTION', action: `Thực thi cập nhật kho & lưu vết trong 1 Database Transaction nguyên khối`, status: 'SUCCESS', timestamp: tx.createdAt.toISOString() },
-          { step: 'COMPLETED', action: `Giao dịch hoàn tất thành công (100% nhất quán dữ liệu)`, status: 'SUCCESS', timestamp: tx.updatedAt.toISOString() },
+          { step: 'INITIAL', action: `Bắt đầu xử lý giao dịch ${typeLabels[tx.type] || tx.type}`, status: 'SUCCESS', timestamp: tx.createdAt.toISOString() },
+          { step: 'ACID_EXECUTION', action: `Thực thi cập nhật tồn kho và ghi nhận vào sổ cái giao dịch`, status: 'SUCCESS', timestamp: tx.createdAt.toISOString() },
+          { step: 'COMPLETED', action: `Giao dịch hoàn tất thành công và đồng bộ tồn kho`, status: 'SUCCESS', timestamp: tx.updatedAt.toISOString() },
         ],
         createdAt: tx.createdAt,
       };

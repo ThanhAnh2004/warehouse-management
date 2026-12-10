@@ -135,6 +135,8 @@ export class AuthService {
           : await this.usersService.findPermissionsForRole(user.role);
         decoded.permissions = latestPermissions;
         decoded.role = user.role;
+        decoded.fullname = user.fullname;
+        decoded.email = user.email;
         decoded.isSystemAdmin = await this.usersService.isRootAdminRoleName(user.role);
       }
       

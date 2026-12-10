@@ -679,7 +679,7 @@ export class ProcurementService implements OnModuleInit, OnModuleDestroy {
     return this.poRepository.save(po);
   }
 
-  async receivePO(id: string): Promise<PurchaseOrder | null> {
+  async receivePO(id: string, createdBy?: string): Promise<PurchaseOrder | null> {
     const po = await this.findOnePO(id);
     if (!po) return null;
 
@@ -696,6 +696,7 @@ export class ProcurementService implements OnModuleInit, OnModuleDestroy {
             poNumber: po.poNumber,
             supplierName: po.supplierName,
             unitPrice: Number(item.unitPrice) || undefined,
+            createdBy,
           }),
         );
         item.receivedQuantity = item.requestedQuantity;

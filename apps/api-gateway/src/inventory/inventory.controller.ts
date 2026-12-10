@@ -10,6 +10,7 @@ import { diskStorage } from 'multer';
 import { extname, join } from 'path';
 import { firstValueFrom } from 'rxjs';
 import * as fs from 'fs';
+import { resolveActorName } from '../common/utils/actor.util';
 
 const buildCleanFilename = (originalname: string, defaultPrefix = 'product') => {
   const ext = extname(originalname).toLowerCase();
@@ -69,8 +70,10 @@ export class InventoryController {
     },
   })
   @UsePipes(new ValidationPipe({ whitelist: false }))
-  async createProduct(@Body() createProductDto: any, @UploadedFile() file: Express.Multer.File) {
+  async createProduct(@Body() createProductDto: any, @UploadedFile() file: Express.Multer.File, @Request() req) {
     createProductDto = createProductDto || {};
+    const actorName = createProductDto.createdBy || resolveActorName(req.user);
+    createProductDto.createdBy = actorName;
     if (file) {
       createProductDto.imageUrl = `/uploads/products/${file.filename}`;
     }
@@ -99,7 +102,7 @@ export class InventoryController {
           quantity: initQty,
           locationTo: createProductDto.location || 'A1-L1',
           note: 'Khởi tạo hàng tồn kho khi tạo sản phẩm mới vào danh mục',
-          createdBy: createProductDto.createdBy || 'Quản trị viên',
+          createdBy: actorName,
         }));
       } catch (e) {
         // Ignore transaction error if service unreachable
@@ -199,7 +202,7 @@ export class InventoryController {
         quantity: qty,
         locationTo: body.locationTo || 'DEFAULT_WAREHOUSE',
         note: body.note || 'Nhập bổ sung tồn kho nhanh',
-        createdBy: req.user?.sub || 'Quản trị viên',
+        createdBy: resolveActorName(req.user),
       }),
     );
   }
@@ -283,7 +286,7 @@ export class InventoryController {
         locationFrom: dto.fromLocation,
         locationTo: dto.toLocation,
         note: `Điều chuyển sản phẩm từ Kệ ${dto.fromLocation} sang Kệ ${dto.toLocation}`,
-        createdBy: req.user?.sub || 'Quản trị viên',
+        createdBy: resolveActorName(req.user),
       }));
     } catch (e) {
       // Ignore
@@ -299,7 +302,7 @@ export class InventoryController {
   ) {
     return this.inventoryClient.send('location.allocate_from_queue', {
       ...dto,
-      createdBy: req.user?.email || req.user?.sub || 'Quản trị viên',
+      createdBy: resolveActorName(req.user),
     });
   }
 
@@ -321,7 +324,7 @@ export class InventoryController {
           quantity: qty,
           locationTo: dto.location,
           note: `Xếp thêm sản phẩm trực tiếp vào Kệ ${dto.location}`,
-          createdBy: req.user?.sub || 'Quản trị viên',
+          createdBy: resolveActorName(req.user),
         }));
       } catch (e) {
         // Ignore

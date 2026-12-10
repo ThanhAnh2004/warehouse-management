@@ -790,7 +790,7 @@ export class StockService implements OnModuleInit {
     return { success: true };
   }
 
-  async deductReservedStock(data: { productId: string; quantity: number; orderNumber: string }): Promise<{ success: boolean }> {
+  async deductReservedStock(data: { productId: string; quantity: number; orderNumber: string; createdBy?: string }): Promise<{ success: boolean }> {
     const allInvs = await this.inventoryRepository.find({ where: { productId: data.productId } });
     const inv =
       allInvs.find((i) => (i.reservedQuantity || 0) >= data.quantity) ||
@@ -808,7 +808,7 @@ export class StockService implements OnModuleInit {
         quantity: data.quantity,
         locationFrom: inv.location || 'A01',
         locationTo: 'CỬA 02 - OUT',
-        createdBy: 'order-saga',
+        createdBy: data.createdBy || 'Quản trị viên',
         note: `Xuất kho giao đơn hàng [${data.orderNumber}]`,
       },
       { releaseReservedQuantity: data.quantity },
@@ -818,7 +818,7 @@ export class StockService implements OnModuleInit {
   }
 
   // --- Procurement PO Receiving Support ---
-  async receiveProcurementGoods(data: { productId: string; quantity: number; poNumber: string; supplierName: string; unitPrice?: number }): Promise<{ success: boolean; locationCode: string }> {
+  async receiveProcurementGoods(data: { productId: string; quantity: number; poNumber: string; supplierName: string; unitPrice?: number; createdBy?: string }): Promise<{ success: boolean; locationCode: string }> {
     const inv = await this.inventoryRepository.findOne({ where: { productId: data.productId } });
     const locationCode = inv?.location || 'A01';
 
@@ -830,7 +830,7 @@ export class StockService implements OnModuleInit {
         quantity: data.quantity,
         locationFrom: 'CỬA 01 - IN',
         locationTo: locationCode,
-        createdBy: 'procurement',
+        createdBy: data.createdBy || 'Quản trị viên',
         note: `Nhập kho từ đơn mua hàng [${data.poNumber}] - NCC: ${data.supplierName}`,
       },
       data.unitPrice !== undefined ? { unitPrice: Number(data.unitPrice) } : undefined,
