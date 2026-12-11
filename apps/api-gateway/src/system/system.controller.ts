@@ -72,16 +72,6 @@ export class SystemController {
     const mongoUri = cfg('MONGODB_URI_IDENTITY', '');
     const isMongoAtlas = mongoUri.includes('mongodb+srv://');
 
-    // Kafka Broker Check
-    const kafkaBroker = cfg('KAFKA_BROKER', 'warehouse_kafka:29092');
-    let kafkaHost = 'warehouse_kafka';
-    let kafkaPort = 29092;
-    if (kafkaBroker) {
-      const parts = kafkaBroker.split(':');
-      if (parts[0]) kafkaHost = parts[0];
-      if (parts[1]) kafkaPort = Number(parts[1]);
-    }
-
     const targets: ServiceCheck[] = [
       {
         name: 'API Gateway',
@@ -114,8 +104,8 @@ export class SystemController {
         host: cfg('ORDER_SERVICE_HOST', 'localhost'),
         port: Number(cfg('ORDER_SERVICE_PORT', '8006')),
         queue: 'order_queue',
-        note: 'Service Mới - Cửa 02',
-        description: 'Điều phối bán hàng Saga Pattern, Lập phiếu soạn hàng & Xuất xưởng CỬA 02',
+        note: 'Cửa 02 · warehouse_order',
+        description: 'Điều phối đơn hàng, giữ chỗ tồn kho & Xuất kho qua CỬA 02',
       },
       {
         name: 'Supplier Service',
@@ -123,7 +113,7 @@ export class SystemController {
         host: cfg('SUPPLIER_SERVICE_HOST', cfg('PROCUREMENT_SERVICE_HOST', 'localhost')),
         port: Number(cfg('PROCUREMENT_SERVICE_PORT', '8007')),
         queue: 'procurement_queue',
-        note: 'Service Mới - Cửa 01',
+        note: 'Cửa 01 · warehouse_supplier',
         description: 'Thu mua thông minh từ mạng lưới NCC, Nhập kho chính ngạch qua CỬA 01',
       },
       {
@@ -148,14 +138,16 @@ export class SystemController {
         category: 'database',
         host: cfg('POSTGRES_HOST', 'localhost'),
         port: Number(cfg('POSTGRES_PORT', '5432')),
-        description: 'Cơ sở dữ liệu quan hệ lưu trữ Tồn kho, Thu mua, Đơn hàng & Sổ cái',
+        note: '3 DB Độc Lập',
+        description: '3 cơ sở dữ liệu tách biệt theo service: warehouse_inventory, warehouse_order, warehouse_supplier',
       },
       {
         name: 'MongoDB',
         category: 'database',
         host: isMongoAtlas ? 'Atlas Cloud' : cfg('MONGODB_HOST', 'localhost'),
         port: Number(cfg('MONGODB_PORT', '27017')),
-        description: 'Cơ sở dữ liệu tài liệu lưu trữ Người dùng, Phân quyền & Nhật ký thông báo',
+        note: '2 DB Độc Lập',
+        description: '2 cơ sở dữ liệu tài liệu tách biệt: identity_db & notification_db',
       },
       {
         name: 'RabbitMQ',
@@ -164,14 +156,6 @@ export class SystemController {
         port: rmqPort,
         note: 'Message Bus & DLQ',
         description: 'Hàng đợi tin nhắn AMQP điều phối bất đồng bộ & Xử lý sự cố Dead Letter Queue',
-      },
-      {
-        name: 'Apache Kafka',
-        category: 'broker',
-        host: kafkaHost,
-        port: kafkaPort,
-        note: 'Event Streaming',
-        description: 'Nền tảng truyền phát sự kiện phân tán (Event Streaming) hiệu năng cao',
       },
     ];
 
@@ -185,19 +169,6 @@ export class SystemController {
         }
         if (t.name === 'RabbitMQ') {
           return { ...t, status: rmqCheck.up ? ('up' as const) : ('down' as const), latencyMs: rmqCheck.latencyMs };
-        }
-        if (t.name === 'Apache Kafka') {
-          let { up, latencyMs } = await this.checkTcp(t.host, t.port);
-          if (!up) {
-            const localCheck = await this.checkTcp('localhost', 9092);
-            if (localCheck.up) {
-              up = true;
-              latencyMs = localCheck.latencyMs;
-              t.host = 'localhost';
-              t.port = 9092;
-            }
-          }
-          return { ...t, status: up ? ('up' as const) : ('down' as const), latencyMs };
         }
         if (t.category === 'python') {
           let { up, latencyMs } = await this.checkHttp(`http://${t.host}:${t.port}/health`);

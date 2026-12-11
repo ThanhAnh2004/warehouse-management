@@ -59,7 +59,7 @@ export class OrdersController {
     );
   }
 
-  @RequireAnyPermissions('orders:create', 'orders:dispatch')
+  @RequirePermissions('orders:create')
   @Post(':id/cancel')
   async cancelOrder(@Param('id') id: string) {
     const res = await firstValueFrom(this.orderClient.send('order.cancel', id));

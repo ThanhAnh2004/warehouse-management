@@ -467,6 +467,36 @@ export class TransactionsService implements OnModuleInit {
         TRANSFER: 'Điều chuyển kệ',
         ADJUSTMENT: 'Kiểm kê / Điều chỉnh',
       };
+      if (tx.status === TransactionStatus.FAILED) {
+        return {
+          id: `tx-${tx.id.slice(0, 8)}`,
+          transactionId: tx.id,
+          sagaType: tx.type,
+          status: 'FAILED',
+          currentStep: 'FAILED',
+          errorMessage: tx.note || 'Giao dịch không hoàn tất và đã bị hủy hoặc hoàn tác.',
+          payload: { productId: tx.productId, type: tx.type, quantity: tx.quantity },
+          stepLogs: [
+            { step: 'INITIAL', action: `Bắt đầu xử lý giao dịch ${typeLabels[tx.type] || tx.type}`, status: 'SUCCESS', timestamp: tx.createdAt.toISOString() },
+            { step: 'FAILED', action: `Giao dịch thất bại — tồn kho không bị sai lệch.`, status: 'FAILED', error: tx.note || 'Xử lý giao dịch không thành công.', timestamp: tx.updatedAt.toISOString() },
+          ],
+          createdAt: tx.createdAt,
+        };
+      }
+      if (tx.status === TransactionStatus.PENDING) {
+        return {
+          id: `tx-${tx.id.slice(0, 8)}`,
+          transactionId: tx.id,
+          sagaType: tx.type,
+          status: 'IN_PROGRESS',
+          currentStep: 'INITIAL',
+          payload: { productId: tx.productId, type: tx.type, quantity: tx.quantity },
+          stepLogs: [
+            { step: 'INITIAL', action: `Khởi tạo giao dịch ${typeLabels[tx.type] || tx.type} — đang chờ hoàn tất.`, status: 'SUCCESS', timestamp: tx.createdAt.toISOString() },
+          ],
+          createdAt: tx.createdAt,
+        };
+      }
       return {
         id: `tx-${tx.id.slice(0, 8)}`,
         transactionId: tx.id,

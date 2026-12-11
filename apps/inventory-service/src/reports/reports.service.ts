@@ -37,7 +37,7 @@ export class ReportsService {
   async getSummaryReport() {
     let products: Product[] = [];
     try {
-      products = await this.productRepository.find();
+      products = await this.productRepository.find({ where: { isActive: true } });
     } catch (e) {
       this.logger.error('Lỗi khi lấy danh sách sản phẩm cho summary report:', e);
     }
@@ -109,7 +109,7 @@ export class ReportsService {
 
     let products: Product[] = [];
     try {
-      products = await this.productRepository.find();
+      products = await this.productRepository.find({ where: { isActive: true } });
     } catch (e) {
       this.logger.warn('Không lấy được danh sách sản phẩm cho analytics');
     }
@@ -132,8 +132,9 @@ export class ReportsService {
       const qty = stockMap[p.id] || 0;
       const min = p.minStockLevel ?? 20;
       const max = (p as any).maxStockLevel;
+      const effectiveOverThreshold = max != null ? max : Math.max(min * 4, 50);
       if (qty < min) stockStatus.low += 1;
-      else if (max != null && qty > max) stockStatus.over += 1;
+      else if (qty > effectiveOverThreshold) stockStatus.over += 1;
       else stockStatus.healthy += 1;
     }
 
@@ -209,7 +210,7 @@ export class ReportsService {
 
     let products: Product[] = [];
     try {
-      products = await this.productRepository.find();
+      products = await this.productRepository.find({ where: { isActive: true } });
     } catch (e) {
       this.logger.warn('Không lấy được danh sách sản phẩm cho forecast trends');
     }

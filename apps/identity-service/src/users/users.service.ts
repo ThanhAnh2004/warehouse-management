@@ -83,7 +83,7 @@ export class UsersService implements OnModuleInit {
       { key: 'roles:manage', name: 'Quản Lý & Phân Bổ Quyền', description: 'Tạo/sửa/xóa vai trò và thiết lập ma trận phân quyền chi tiết' },
 
       // 14. Giám Sát Hạ Tầng & Message Bus (SYSTEM)
-      { key: 'system:read', name: 'Giám Sát Hệ Thống Microservices', description: 'Theo dõi trạng thái các service, database và RabbitMQ/Kafka' },
+      { key: 'system:read', name: 'Giám Sát Hệ Thống Microservices', description: 'Theo dõi trạng thái các service, database và RabbitMQ' },
       { key: 'system:manage', name: 'Xử Lý Sự Cố Message Bus (DLQ)', description: 'Đẩy lại tin nhắn lỗi từ Dead Letter Queue & dọn dẹp hàng đợi' },
     ];
 

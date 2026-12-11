@@ -234,7 +234,8 @@ export class ProductsService implements OnModuleInit {
     search: string = '',
     category: string = '',
     sortBy: string = 'createdAt',
-    sortOrder: string = 'DESC'
+    sortOrder: string = 'DESC',
+    stockStatus: string = '',
   ): Promise<{ data: any[], total: number, page: number, limit: number }> {
     const skip = (page - 1) * limit;
     
@@ -256,15 +257,21 @@ export class ProductsService implements OnModuleInit {
     
     let products: any[];
     let total: number;
+    const normalizedStockStatus = (stockStatus || '').toUpperCase();
+    const hasStockFilter = normalizedStockStatus && normalizedStockStatus !== 'ALL';
 
-    if (sortBy === 'quantity') {
-      // Fetch all products matching search to perform correct sorting in memory
+    if (sortBy === 'quantity' || hasStockFilter) {
+      // Fetch all matching active products to filter by stockStatus & sort accurately across pages
+      const allowedSortFields = ['createdAt', 'name', 'price', 'sku'];
+      const actualSortBy = allowedSortFields.includes(sortBy) ? sortBy : 'createdAt';
+      const actualSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+
       const allProducts = await this.productRepository.find({
         where,
-        order: { createdAt: 'DESC' }
+        order: { [actualSortBy]: actualSortOrder }
       });
 
-      const productsWithQty = await Promise.all(allProducts.map(async (product) => {
+      let productsWithQty = await Promise.all(allProducts.map(async (product) => {
         const inventories = await this.inventoryRepository.find({ where: { productId: product.id } });
         const currentQuantity = inventories.reduce((sum, item) => sum + (item.currentQuantity || 0), 0);
         return {
@@ -273,8 +280,26 @@ export class ProductsService implements OnModuleInit {
         };
       }));
 
-      const actualSortOrder = sortOrder === 'ASC' ? 1 : -1;
-      productsWithQty.sort((a, b) => (a.quantity - b.quantity) * actualSortOrder);
+      if (hasStockFilter) {
+        productsWithQty = productsWithQty.filter((p) => {
+          const qty = Number(p.quantity) || 0;
+          const min = p.minStockLevel ?? 10;
+          const rawMax = (p as any).maxStockLevel;
+          const overThreshold =
+            rawMax != null ? Number(rawMax) : Math.max(min * 4, 50);
+
+          if (normalizedStockStatus === 'OUT_OF_STOCK') return qty <= 0;
+          if (normalizedStockStatus === 'LOW_STOCK') return qty < min;
+          if (normalizedStockStatus === 'OVERSTOCK') return qty > overThreshold;
+          if (normalizedStockStatus === 'HEALTHY') return qty >= min && qty <= overThreshold;
+          return true;
+        });
+      }
+
+      if (sortBy === 'quantity') {
+        const dir = sortOrder === 'ASC' ? 1 : -1;
+        productsWithQty.sort((a, b) => (a.quantity - b.quantity) * dir);
+      }
 
       total = productsWithQty.length;
       products = productsWithQty.slice(skip, skip + limit);
@@ -311,7 +336,10 @@ export class ProductsService implements OnModuleInit {
   }
 
   async findBySku(sku: string): Promise<Product> {
-    const product = await this.productRepository.findOne({ where: { sku, isActive: true } });
+    let product = await this.productRepository.findOne({ where: { sku, isActive: true } });
+    if (!product && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sku)) {
+      product = await this.productRepository.findOne({ where: { id: sku, isActive: true } });
+    }
     if (!product) {
       throw new RpcException('Product not found');
     }
