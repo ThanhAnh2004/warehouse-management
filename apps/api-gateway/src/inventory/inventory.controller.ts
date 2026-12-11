@@ -159,6 +159,7 @@ export class InventoryController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'category', required: false, type: String })
+  @ApiQuery({ name: 'stockStatus', required: false, type: String })
   @ApiQuery({ name: 'sortBy', required: false, type: String })
   @ApiQuery({ name: 'sortOrder', required: false, type: String })
   findAllProducts(
@@ -166,6 +167,7 @@ export class InventoryController {
     @Query('limit') limit: string = '10',
     @Query('search') search: string = '',
     @Query('category') category: string = '',
+    @Query('stockStatus') stockStatus: string = '',
     @Query('sortBy') sortBy: string = 'createdAt',
     @Query('sortOrder') sortOrder: string = 'DESC',
   ) {
@@ -174,6 +176,7 @@ export class InventoryController {
       limit: parseInt(limit, 10) || 10,
       search,
       category,
+      stockStatus,
       sortBy,
       sortOrder,
     });

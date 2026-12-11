@@ -17,7 +17,7 @@ import { OrdersModule } from './orders/orders.module';
         port: configService.get<number>('POSTGRES_PORT', 5432),
         username: configService.get<string>('POSTGRES_USER', 'postgres'),
         password: configService.get<string>('POSTGRES_PASSWORD', '818757'),
-        database: configService.get<string>('POSTGRES_DB_INVENTORY', 'warehouse_inventory'),
+        database: configService.get<string>('POSTGRES_DB_ORDER', 'warehouse_order'),
         autoLoadEntities: true,
         synchronize: true,
       }),

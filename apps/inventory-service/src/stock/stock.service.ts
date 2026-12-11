@@ -713,7 +713,7 @@ export class StockService implements OnModuleInit {
   }
 
   async getUnallocatedProducts() {
-    const products = await this.productRepository.find();
+    const products = await this.productRepository.find({ where: { isActive: true } });
     const locations = await this.locationRepository.find();
     const validLocCodes = new Set(locations.map(l => l.code));
     const inventories = await this.inventoryRepository.find();
@@ -840,7 +840,7 @@ export class StockService implements OnModuleInit {
   }
 
   async getLowStockProducts() {
-    const products = await this.productRepository.find();
+    const products = await this.productRepository.find({ where: { isActive: true } });
     const inventories = await this.inventoryRepository.find();
     const stockMap = new Map<string, number>();
     for (const inv of inventories) {
@@ -849,8 +849,8 @@ export class StockService implements OnModuleInit {
     const lowStock: any[] = [];
     for (const prod of products) {
       const currentQty = stockMap.get(prod.id) || 0;
-      const minLevel = prod.minStockLevel || 10;
-      if (currentQty <= minLevel) {
+      const minLevel = prod.minStockLevel ?? 10;
+      if (currentQty < minLevel) {
         lowStock.push({
           productId: prod.id,
           sku: prod.sku,
