@@ -295,33 +295,43 @@ export class TransactionsService implements OnModuleInit {
 
       this.logger.log(`[ACID Transaction] ${type} for Product ${product.name} (Qty: ${quantity}) committed successfully. Tx ID: ${savedTx.id}`);
 
-      // 5. Kiểm tra và kích hoạt cảnh báo tồn kho bất đồng bộ (chỉ khi giao dịch làm thay đổi tổng tồn)
-      if (!options?.skipStockMutation) {
-        this.checkAndEmitAlert(product, newStockForAlert);
+      // 5. Tính tổng tồn kho toàn kho (cộng tất cả các kệ) và kích hoạt sự kiện cảnh báo
+      //    Bỏ qua TRANSFER vì chuyển kệ nội bộ không làm thay đổi tổng tồn toàn kho.
+      let totalStockAfterMutation: number | null = null;
+      if (!options?.skipStockMutation && type !== TransactionType.TRANSFER) {
+        const allProductInvs = await manager.find(Inventory, { where: { productId } });
+        totalStockAfterMutation = allProductInvs.reduce(
+          (sum, row) => sum + (row.currentQuantity || 0),
+          0,
+        );
       }
 
-      return savedTx;
+      return { savedTx, product, totalStockAfterMutation };
     };
 
-    return options?.manager
+    const result = options?.manager
       ? await runInTransaction(options.manager)
       : await this.dataSource.transaction(runInTransaction);
+
+    if (result.totalStockAfterMutation !== null) {
+      this.checkAndEmitAlert(result.product, result.totalStockAfterMutation);
+    }
+
+    return result.savedTx;
   }
 
   private async checkAndEmitAlert(product: Product, currentStock: number) {
     try {
-      const minStock = product.minStockLevel ?? 20;
-      if (currentStock < minStock) {
-        firstValueFrom(
-          this.notificationClient.emit('stock.changed', {
-            productId: product.id,
-            productName: product.name,
-            newStock: currentStock,
-            threshold: minStock,
-            alertType: 'LOW_STOCK',
-          })
-        ).catch(() => {});
-      }
+      const minStock = product.minStockLevel ?? 10;
+      firstValueFrom(
+        this.notificationClient.emit('product.stock.changed', {
+          productId: product.id,
+          productName: product.name,
+          newStock: currentStock,
+          threshold: minStock,
+          alertType: 'LOW_STOCK',
+        }),
+      ).catch(() => {});
     } catch (e: any) {
       this.logger.warn(`Failed to emit notification alert: ${e.message}`);
     }

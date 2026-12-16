@@ -94,9 +94,4 @@ export class ProcurementController {
     const createdBy = typeof payload === 'string' ? undefined : payload?.createdBy;
     return this.procurementService.receivePO(id, createdBy);
   }
-
-  @MessagePattern('procurement.po.trigger_auto')
-  triggerAutoPO() {
-    return this.procurementService.triggerAutoPO();
-  }
 }

@@ -7,7 +7,12 @@ export class NotificationController {
   constructor(private readonly notificationService: NotificationService) {}
 
   @EventPattern('product.stock.changed')
-  async handleStockChanged(@Payload() data: { productId: string, productName: string, newStock: number, eoq?: number }) {
+  async handleStockChanged(@Payload() data: { productId: string, productName: string, newStock: number, threshold?: number, alertType?: string, eoq?: number }) {
+    await this.notificationService.checkAndCreateAlert(data);
+  }
+
+  @EventPattern('stock.changed')
+  async handleLegacyStockChanged(@Payload() data: { productId: string, productName: string, newStock: number, threshold?: number, alertType?: string, eoq?: number }) {
     await this.notificationService.checkAndCreateAlert(data);
   }
 

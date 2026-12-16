@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, ILike } from 'typeorm';
 import { Product } from './entities/product.entity';
 import { Inventory } from '../stock/entities/inventory.entity';
-import { Transaction } from '../transactions/entities/transaction.entity';
+import { Transaction, TransactionType } from '../transactions/entities/transaction.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { RpcException, ClientProxy } from '@nestjs/microservices';
@@ -207,9 +207,10 @@ export class ProductsService implements OnModuleInit {
       });
       await this.inventoryRepository.save(inventory);
 
-      // Emit stock alert: thiếu hàng (dưới min)
+      // Chuẩn WMS: Sản phẩm mới khai báo (initialQuantity = 0, chưa nhập đầu kỳ)
+      // KHÔNG kích hoạt cảnh báo thiếu tồn kho; chỉ cảnh báo nếu có nhập sẵn > 0 nhưng dưới ngưỡng Min.
       const minLevel = savedProduct.minStockLevel !== undefined ? savedProduct.minStockLevel : 20;
-      if (initialQuantity < minLevel) {
+      if (initialQuantity > 0 && initialQuantity < minLevel) {
         this.notificationClient.emit('product.stock.changed', {
           productId: savedProduct.id,
           productName: savedProduct.name,
@@ -219,13 +220,22 @@ export class ProductsService implements OnModuleInit {
         });
       }
 
-      return savedProduct;
+      return { ...savedProduct, quantity: initialQuantity, hasBeenStocked: initialQuantity > 0 } as any;
     } catch (error) {
       if (error.code === '23505') { // Postgres unique violation code
         throw new RpcException('SKU already exists');
       }
       throw new RpcException(error.message);
     }
+  }
+
+  private async getStockedProductIds(): Promise<Set<string>> {
+    const rows = await this.transactionRepository
+      .createQueryBuilder('t')
+      .select('DISTINCT t.productId', 'productId')
+      .where('t.type = :type', { type: TransactionType.INBOUND })
+      .getRawMany();
+    return new Set(rows.map((r) => r.productId).filter(Boolean));
   }
 
   async findAll(
@@ -259,6 +269,7 @@ export class ProductsService implements OnModuleInit {
     let total: number;
     const normalizedStockStatus = (stockStatus || '').toUpperCase();
     const hasStockFilter = normalizedStockStatus && normalizedStockStatus !== 'ALL';
+    const stockedProductIds = await this.getStockedProductIds();
 
     if (sortBy === 'quantity' || hasStockFilter) {
       // Fetch all matching active products to filter by stockStatus & sort accurately across pages
@@ -274,9 +285,11 @@ export class ProductsService implements OnModuleInit {
       let productsWithQty = await Promise.all(allProducts.map(async (product) => {
         const inventories = await this.inventoryRepository.find({ where: { productId: product.id } });
         const currentQuantity = inventories.reduce((sum, item) => sum + (item.currentQuantity || 0), 0);
+        const hasBeenStocked = currentQuantity > 0 || stockedProductIds.has(product.id);
         return {
           ...product,
-          quantity: currentQuantity
+          quantity: currentQuantity,
+          hasBeenStocked
         };
       }));
 
@@ -288,8 +301,9 @@ export class ProductsService implements OnModuleInit {
           const overThreshold =
             rawMax != null ? Number(rawMax) : Math.max(min * 4, 50);
 
-          if (normalizedStockStatus === 'OUT_OF_STOCK') return qty <= 0;
-          if (normalizedStockStatus === 'LOW_STOCK') return qty < min;
+          if (normalizedStockStatus === 'NOT_STOCKED') return qty <= 0 && !p.hasBeenStocked;
+          if (normalizedStockStatus === 'OUT_OF_STOCK') return qty <= 0 && p.hasBeenStocked;
+          if (normalizedStockStatus === 'LOW_STOCK') return p.hasBeenStocked && qty < min;
           if (normalizedStockStatus === 'OVERSTOCK') return qty > overThreshold;
           if (normalizedStockStatus === 'HEALTHY') return qty >= min && qty <= overThreshold;
           return true;
@@ -320,9 +334,11 @@ export class ProductsService implements OnModuleInit {
       products = await Promise.all(dbProducts.map(async (product) => {
         const inventories = await this.inventoryRepository.find({ where: { productId: product.id } });
         const currentQuantity = inventories.reduce((sum, item) => sum + (item.currentQuantity || 0), 0);
+        const hasBeenStocked = currentQuantity > 0 || stockedProductIds.has(product.id);
         return {
           ...product,
-          quantity: currentQuantity
+          quantity: currentQuantity,
+          hasBeenStocked
         };
       }));
     }
@@ -335,7 +351,7 @@ export class ProductsService implements OnModuleInit {
     };
   }
 
-  async findBySku(sku: string): Promise<Product> {
+  private async findEntityBySku(sku: string): Promise<Product> {
     let product = await this.productRepository.findOne({ where: { sku, isActive: true } });
     if (!product && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sku)) {
       product = await this.productRepository.findOne({ where: { id: sku, isActive: true } });
@@ -346,9 +362,23 @@ export class ProductsService implements OnModuleInit {
     return product;
   }
 
+  async findBySku(sku: string): Promise<any> {
+    const product = await this.findEntityBySku(sku);
+    const [inventories, inboundCount] = await Promise.all([
+      this.inventoryRepository.find({ where: { productId: product.id } }),
+      this.transactionRepository.count({ where: { productId: product.id, type: TransactionType.INBOUND } }),
+    ]);
+    const currentQuantity = inventories.reduce((sum, item) => sum + (item.currentQuantity || 0), 0);
+    return {
+      ...product,
+      quantity: currentQuantity,
+      hasBeenStocked: currentQuantity > 0 || inboundCount > 0,
+    };
+  }
+
   async update(sku: string, updateProductDto: UpdateProductDto): Promise<Product> {
     console.log('INVENTORY-SERVICE UPDATE LOG:', { sku, updateProductDto });
-    const product = await this.findBySku(sku);
+    const product = await this.findEntityBySku(sku);
     const { quantity, ...productData } = updateProductDto as any;
     
     // Assign updated values
@@ -380,10 +410,14 @@ export class ProductsService implements OnModuleInit {
       }
       await this.inventoryRepository.save(inventory);
 
-      // Emit stock alert: thiếu hàng (dưới min)
+      // Emit stock alert: chỉ cảnh báo thiếu hàng nếu sản phẩm đã từng nhập kho hoặc có tồn > 0
       const currentQty = Number(quantity);
       const minLevel = savedProduct.minStockLevel !== undefined ? savedProduct.minStockLevel : 20;
-      if (currentQty < minLevel) {
+      const inboundCount = await this.transactionRepository.count({
+        where: { productId: product.id, type: TransactionType.INBOUND },
+      });
+      const hasBeenStocked = currentQty > 0 || inboundCount > 0;
+      if (hasBeenStocked && currentQty < minLevel) {
         this.notificationClient.emit('product.stock.changed', {
           productId: product.id,
           productName: product.name,

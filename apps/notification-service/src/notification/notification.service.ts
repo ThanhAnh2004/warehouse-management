@@ -46,29 +46,61 @@ export class NotificationService {
     const isLow = alertType === 'LOW_STOCK';
     this.logger.log(`Received stock change for ${payload.productName}: type=${alertType}, stock=${payload.newStock}, threshold=${threshold}`);
 
-    // Inventory Service đã lọc theo ngưỡng của từng sản phẩm trước khi bắn event,
-    // ở đây vẫn kiểm tra lại theo đúng ngưỡng động (không hard-code 20) để phòng thủ.
-    if (isLow && payload.newStock >= threshold) return;
-    if (!isLow && payload.newStock <= threshold) return;
-
-    // Chống spam: nếu đã có cảnh báo CÙNG LOẠI, CHƯA ĐỌC cho sản phẩm này trong
-    // DEDUP_WINDOW gần đây thì bỏ qua, tránh tạo document + gửi email trùng lặp.
-    const since = new Date(Date.now() - this.DEDUP_WINDOW_MS);
-    const existingAlert = await this.alertModel.findOne({
-      productId: payload.productId,
-      alertType,
-      isRead: false,
-      createdAt: { $gte: since },
-    }).exec();
-
-    if (existingAlert) {
-      this.logger.log(`Skip duplicate ${alertType} alert for ${payload.productName} (unread alert already exists).`);
+    // Tự động xóa cảnh báo cũ nếu tồn kho đã trở lại ngưỡng an toàn (vd: vừa nhập bổ sung PO)
+    if (isLow && payload.newStock >= threshold) {
+      const removed = await this.alertModel.deleteMany({
+        productId: payload.productId,
+        alertType: 'LOW_STOCK',
+      }).exec();
+      if (removed.deletedCount > 0) {
+        this.logger.log(`Auto-resolved ${removed.deletedCount} LOW_STOCK alert(s) for ${payload.productName} (stock=${payload.newStock} >= ${threshold}).`);
+      }
+      return;
+    }
+    if (!isLow && payload.newStock <= threshold) {
+      await this.alertModel.deleteMany({
+        productId: payload.productId,
+        alertType: 'OVERSTOCK',
+      }).exec();
       return;
     }
 
     const message = isLow
       ? `Sản phẩm ${payload.productName} đã giảm xuống dưới mức tồn kho tối thiểu (Hiện tại: ${payload.newStock} / Tối thiểu: ${threshold}).`
       : `Sản phẩm ${payload.productName} đã vượt quá mức tồn kho tối đa (Hiện tại: ${payload.newStock} / Tối đa: ${threshold}).`;
+
+    // Upsert cảnh báo cho (productId, alertType) để tránh trùng lặp và luôn cập nhật số tồn mới nhất
+    const existingList = await this.alertModel
+      .find({ productId: payload.productId, alertType })
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .exec();
+
+    if (existingList.length > 0) {
+      const existing = existingList[0];
+      if (existingList.length > 1) {
+        const dupIds = existingList.slice(1).map((d) => d._id);
+        await this.alertModel.deleteMany({ _id: { $in: dupIds } }).exec();
+      }
+      const droppedLower = isLow && payload.newStock < (existing.currentStock ?? payload.newStock);
+      const lastUpdatedMs = new Date((existing as any).updatedAt || (existing as any).createdAt || 0).getTime();
+      const outsideDedupWindow = Date.now() - lastUpdatedMs >= this.DEDUP_WINDOW_MS;
+
+      existing.productName = payload.productName;
+      existing.currentStock = payload.newStock;
+      existing.threshold = threshold;
+      existing.message = message;
+      if (droppedLower) {
+        existing.isRead = false;
+      }
+      await existing.save();
+
+      if (droppedLower && outsideDedupWindow) {
+        await this.sendStockAlertEmail(alertType, payload.productName, payload.newStock, threshold);
+      } else {
+        this.logger.log(`Updated existing ${alertType} alert for ${payload.productName} (stock=${payload.newStock}, threshold=${threshold}).`);
+      }
+      return;
+    }
 
     this.logger.warn(`${alertType} for ${payload.productName} (stock=${payload.newStock}, threshold=${threshold})! Creating alert.`);
     const newAlert = new this.alertModel({
@@ -78,6 +110,7 @@ export class NotificationService {
       currentStock: payload.newStock,
       threshold,
       message,
+      isRead: false,
     });
     await newAlert.save();
     await this.sendStockAlertEmail(alertType, payload.productName, payload.newStock, threshold);
