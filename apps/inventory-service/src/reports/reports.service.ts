@@ -56,14 +56,6 @@ export class ReportsService {
       return acc + qty;
     }, 0);
 
-    const lowStockItems = products
-      .filter((p) => (stockMap[p.id] || 0) < (p.minStockLevel ?? 20))
-      .map((p) => ({
-        ...p,
-        quantity: stockMap[p.id] || 0,
-      }));
-    const lowStock = lowStockItems.length;
-
     let transactions: Transaction[] = [];
     try {
       transactions = await this.transactionRepository.find({
@@ -73,6 +65,21 @@ export class ReportsService {
     } catch (e) {
       this.logger.error('Lỗi khi lấy danh sách giao dịch cho summary report:', e);
     }
+
+    const stockedProductIds = new Set(
+      transactions.filter((t) => t.type === 'INBOUND').map((t) => t.productId),
+    );
+    const hasBeenStocked = (productId: string) =>
+      (stockMap[productId] || 0) > 0 || stockedProductIds.has(productId);
+
+    const lowStockItems = products
+      .filter((p) => hasBeenStocked(p.id) && (stockMap[p.id] || 0) < (p.minStockLevel ?? 20))
+      .map((p) => ({
+        ...p,
+        quantity: stockMap[p.id] || 0,
+        hasBeenStocked: true,
+      }));
+    const lowStock = lowStockItems.length;
 
     const totalImports = transactions
       .filter((t) => t.type === 'INBOUND')
@@ -126,14 +133,19 @@ export class ReportsService {
       this.logger.warn('Không lấy được danh sách giao dịch cho analytics');
     }
 
-    // 1. Phân bố trạng thái tồn kho: healthy / low / over
-    const stockStatus = { healthy: 0, low: 0, over: 0 };
+    // 1. Phân bố trạng thái tồn kho: healthy / low / over / unstocked
+    const stockedProductIds = new Set(
+      transactions.filter((t) => t.type === 'INBOUND').map((t) => t.productId),
+    );
+    const stockStatus = { healthy: 0, low: 0, over: 0, unstocked: 0 };
     for (const p of products) {
       const qty = stockMap[p.id] || 0;
+      const hasBeenStocked = qty > 0 || stockedProductIds.has(p.id);
       const min = p.minStockLevel ?? 20;
       const max = (p as any).maxStockLevel;
       const effectiveOverThreshold = max != null ? max : Math.max(min * 4, 50);
-      if (qty < min) stockStatus.low += 1;
+      if (!hasBeenStocked && qty <= 0) stockStatus.unstocked += 1;
+      else if (qty < min) stockStatus.low += 1;
       else if (qty > effectiveOverThreshold) stockStatus.over += 1;
       else stockStatus.healthy += 1;
     }

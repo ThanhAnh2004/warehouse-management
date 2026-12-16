@@ -49,7 +49,7 @@ flowchart TB
 | `warehouse_identity_service` | Identity & RBAC | NestJS 11 + Mongoose | `8001` | Đăng nhập/đổi mật khẩu, quản lý người dùng, ma trận vai trò & 38 quyền hạn chi tiết |
 | `warehouse_inventory_service` | Inventory & Ledger | NestJS 11 + TypeORM | `8002` | Danh mục sản phẩm, tồn kho, sơ đồ 3 phân khu / 6 kệ / 21 tầng kệ Multi-SKU, Smart Putaway, Sổ cái giao dịch, Báo cáo BI |
 | `warehouse_order_service` | Order Fulfillment | NestJS 11 + TypeORM | `8006` | Đơn hàng bán ra, giữ chỗ tồn kho & hoàn trả bù trừ (Saga), xuất kho trực tiếp qua **Cửa 02** |
-| `warehouse_supplier_service` | Procurement & Suppliers | NestJS 11 + TypeORM | `8007` | Nhà cung cấp, bảng giá sỉ theo NCC, Đơn mua hàng (PO), tiếp nhận hàng qua **Cửa 01**, Đặt hàng tự động AI |
+| `warehouse_supplier_service` | Procurement & Suppliers | NestJS 11 + TypeORM | `8007` | Nhà cung cấp, bảng giá sỉ theo NCC, Đơn mua hàng (PO), tiếp nhận hàng qua **Cửa 01** |
 | `warehouse_notification_service` | Alerts & Notification | NestJS 11 + Mongoose | `3004` | Cảnh báo thiếu hàng / dư thừa thời gian thực, đồng bộ & chống trùng lặp cảnh báo, gửi email (Nodemailer) |
 | `warehouse_forecasting_service` | AI Demand Forecasting | Python FastAPI + XGBoost | `8004` | Dự báo nhu cầu tiêu thụ theo chuỗi thời gian (7/14/30 ngày), gợi ý nhập hàng thông minh |
 | `warehouse_rabbitmq` | Message Broker | RabbitMQ 3 Management | `5672` / `15672` | Truyền thông RPC & Event-driven giữa các microservice, hỗ trợ DLQ Replay & Purge |
@@ -77,7 +77,7 @@ Mỗi microservice có trạng thái sở hữu một cơ sở dữ liệu độ
   - **Cửa 01 (`IN` — Nhập kho):** Tạo đơn đặt hàng (PO) theo đúng danh mục cung ứng của từng Nhà cung cấp → Duyệt (`APPROVED` / `ORDERED`) → Tiếp nhận hàng vào **Hàng chờ phân kệ** (`DEFAULT_WAREHOUSE`) → Phân bổ lên tầng kệ bằng **Smart Putaway**.
   - **Cửa 02 (`OUT` — Xuất kho):** Lên đơn hàng bán ra → Tự động kiểm tra và khóa tồn kho khả dụng → Xuất kho thực tế hoặc Hủy đơn hoàn trả tồn kho (chỉ `Quản lý kho` & `Quản trị viên` có quyền hủy đơn).
 - **Sổ cái kiểm toán giao dịch (Audit Ledger):** Tự động ghi nhận mọi biến động `INBOUND`, `OUTBOUND`, `TRANSFER`, `ADJUSTMENT` kèm mã phiếu ngắn gọn (`NK/XK/DC/KK-YYMMDD-XXXXXX`), người thực hiện thực tế, và nhật ký từng bước xử lý (`COMPLETED`, `FAILED`, `PENDING`).
-- **Tích hợp AI & Hỗ trợ ra quyết định tồn kho:** Kết hợp **Global XGBoost Regressor** với mô hình quản trị chuỗi cung ứng kinh điển (**EOQ**, **Safety Stock**, **Reorder Point**) và tính năng kích hoạt **Đặt Hàng Tự Động (AI Auto-PO)**.
+- **Tích hợp AI & Hỗ trợ ra quyết định tồn kho:** Kết hợp **Global XGBoost Regressor** với mô hình quản trị chuỗi cung ứng kinh điển (**EOQ**, **Safety Stock**, **Reorder Point**).
 - **Giám sát hạ tầng & Message Bus (DLQ):** Kiểm tra sức khỏe TCP/Heartbeat thời gian thực cho toàn bộ 10 dịch vụ hạ tầng, theo dõi số lượng kết nối consumer, tin nhắn chờ và thao tác **Replay / Clear Dead Letter Queue** trực tiếp qua API.
 
 ---
@@ -225,7 +225,7 @@ Hệ thống tự động khởi tạo 3 tài khoản tương ứng 3 vai trò t
 | `/inventory/*` | Sản phẩm (lọc danh mục + `stockStatus`), tồn kho, sơ đồ 21 tầng kệ, Smart Putaway, phân bổ & điều chuyển kệ, dự báo AI |
 | `/transactions/*` | Sổ cái giao dịch kho, nhật ký tiến trình (`/:id/saga`), quản lý phiếu kiểm kê & điều chỉnh (`/adjustments`) |
 | `/orders/*` | Tạo đơn hàng bán ra, xuất kho Cửa 02 (`/dispatch`), hủy đơn hoàn tồn (`/cancel`) |
-| `/procurement/*` | Nhà cung cấp, danh mục giá sỉ NCC, đơn mua hàng PO, duyệt/nhận hàng Cửa 01, kích hoạt AI Auto-PO (`/trigger-auto-po`) |
+| `/procurement/*` | Nhà cung cấp, danh mục giá sỉ NCC, đơn mua hàng PO, duyệt & nhận hàng Cửa 01 |
 | `/reports/*` | Tổng hợp KPI tồn kho, xu hướng nhập/xuất, phân tích sức khỏe tồn kho & dự báo tổng hợp |
 | `/notifications/*` | Danh sách cảnh báo tồn kho, đồng bộ cảnh báo trực tiếp, đánh dấu đã đọc & xóa cảnh báo |
 | `/system/*` | Giám sát sức khỏe 10 dịch vụ hạ tầng (`/health`) & quản trị RabbitMQ DLQ (`/message-bus/*`) |

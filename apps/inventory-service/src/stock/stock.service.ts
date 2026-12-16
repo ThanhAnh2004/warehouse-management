@@ -10,7 +10,7 @@ import { UpdateStockDto } from './dto/update-stock.dto';
 import { RpcException, ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import { TransactionsService } from '../transactions/transactions.service';
-import { TransactionType } from '../transactions/entities/transaction.entity';
+import { Transaction, TransactionType } from '../transactions/entities/transaction.entity';
 
 const DEFAULT_ORDERING_COST = 50000;
 const DEFAULT_HOLDING_COST_RATE = 0.2;
@@ -28,6 +28,8 @@ export class StockService implements OnModuleInit {
     private readonly productRepository: Repository<Product>,
     @InjectRepository(Location)
     private readonly locationRepository: Repository<Location>,
+    @InjectRepository(Transaction)
+    private readonly transactionRepository: Repository<Transaction>,
     @Inject('NOTIFICATION_SERVICE') private readonly notificationClient: ClientProxy,
     @Inject(forwardRef(() => TransactionsService))
     private readonly transactionsService: TransactionsService,
@@ -691,22 +693,30 @@ export class StockService implements OnModuleInit {
     };
   }
 
-  private async checkAndEmitAlert(productId: string, currentQuantity: number) {
+  private async checkAndEmitAlert(productId: string, _shelfQuantity: number) {
     try {
-      const decision = await this.getInventoryDecision(productId);
-      if (decision.riskAlert.isReorderNeeded) {
-        this.logger.log(`Stock (${currentQuantity}) below ROP threshold (${decision.inventoryPolicy.reorderPoint}) for ${decision.productName}, emitting alert.`);
-        this.notificationClient.emit('product.stock.changed', {
-          productId,
-          productName: decision.productName,
-          newStock: currentQuantity,
-          threshold: decision.inventoryPolicy.reorderPoint,
-          safetyStock: decision.inventoryPolicy.safetyStock,
-          recommendedOrderQuantity: decision.riskAlert.recommendedOrderQuantity,
-          alertType: decision.riskAlert.status,
-          message: decision.riskAlert.message,
-        });
-      }
+      const [product, inventories, inboundCount] = await Promise.all([
+        this.productRepository.findOne({ where: { id: productId, isActive: true } }),
+        this.inventoryRepository.find({ where: { productId } }),
+        this.transactionRepository.count({ where: { productId, type: TransactionType.INBOUND } }),
+      ]);
+      if (!product) return;
+
+      const totalStock = inventories.reduce((sum, inv) => sum + (inv.currentQuantity || 0), 0);
+      const hasBeenStocked = totalStock > 0 || inboundCount > 0;
+      if (!hasBeenStocked) return;
+
+      const minLevel = product.minStockLevel ?? 10;
+      this.logger.log(
+        `Total stock (${totalStock}) vs minStockLevel (${minLevel}) for ${product.name}, emitting product.stock.changed.`,
+      );
+      this.notificationClient.emit('product.stock.changed', {
+        productId,
+        productName: product.name,
+        newStock: totalStock,
+        threshold: minLevel,
+        alertType: 'LOW_STOCK',
+      });
     } catch (error: any) {
       this.logger.warn(`checkAndEmitAlert thất bại cho product ${productId}: ${error?.message || error}`);
     }
@@ -840,15 +850,28 @@ export class StockService implements OnModuleInit {
   }
 
   async getLowStockProducts() {
-    const products = await this.productRepository.find({ where: { isActive: true } });
-    const inventories = await this.inventoryRepository.find();
+    const [products, inventories, inboundRows] = await Promise.all([
+      this.productRepository.find({ where: { isActive: true } }),
+      this.inventoryRepository.find(),
+      this.transactionRepository
+        .createQueryBuilder('t')
+        .select('DISTINCT t.productId', 'productId')
+        .where('t.type = :type', { type: TransactionType.INBOUND })
+        .getRawMany(),
+    ]);
+
     const stockMap = new Map<string, number>();
     for (const inv of inventories) {
       stockMap.set(inv.productId, (stockMap.get(inv.productId) || 0) + (inv.currentQuantity || 0));
     }
+    const stockedProductIds = new Set(inboundRows.map((r) => r.productId).filter(Boolean));
+
     const lowStock: any[] = [];
     for (const prod of products) {
       const currentQty = stockMap.get(prod.id) || 0;
+      const hasBeenStocked = currentQty > 0 || stockedProductIds.has(prod.id);
+      if (!hasBeenStocked) continue; // Bỏ qua mã hàng mới khai báo chưa từng nhập kho
+
       const minLevel = prod.minStockLevel ?? 10;
       if (currentQty < minLevel) {
         lowStock.push({
@@ -861,21 +884,6 @@ export class StockService implements OnModuleInit {
           price: Number(prod.price) || 0,
         });
       }
-    }
-    // If no low stock products found, return the 5 products with the lowest current stock
-    if (lowStock.length === 0 && products.length > 0) {
-      const sorted = products
-        .map(prod => ({
-          productId: prod.id,
-          sku: prod.sku,
-          name: prod.name,
-          category: prod.category,
-          currentQuantity: stockMap.get(prod.id) || 0,
-          minStockLevel: prod.minStockLevel || 10,
-          price: Number(prod.price) || 0,
-        }))
-        .sort((a, b) => a.currentQuantity - b.currentQuantity);
-      return sorted.slice(0, 5);
     }
     return lowStock;
   }

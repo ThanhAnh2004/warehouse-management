@@ -5,13 +5,14 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Inventory } from './entities/inventory.entity';
 import { Product } from '../products/entities/product.entity';
 import { Location } from './entities/location.entity';
+import { Transaction } from '../transactions/entities/transaction.entity';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TransactionsModule } from '../transactions/transactions.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Inventory, Product, Location]),
+    TypeOrmModule.forFeature([Inventory, Product, Location, Transaction]),
     forwardRef(() => TransactionsModule),
     ClientsModule.registerAsync([
       {

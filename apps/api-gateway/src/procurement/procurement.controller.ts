@@ -165,10 +165,4 @@ export class ProcurementController {
       }),
     );
   }
-
-  @RequirePermissions('procurement:create')
-  @Post('trigger-auto-po')
-  async triggerAutoPO() {
-    return firstValueFrom(this.procurementClient.send('procurement.po.trigger_auto', {}));
-  }
 }
