@@ -29,7 +29,7 @@ export class ProcurementController {
     @Inject('PROCUREMENT_SERVICE') private readonly procurementClient: ClientProxy,
   ) {}
 
-  @RequireAnyPermissions('procurement:read', 'products:create')
+  @RequireAnyPermissions('procurement:read', 'products:read', 'products:create', 'stock:read')
   @Get('suppliers')
   async findAllSuppliers() {
     return firstValueFrom(this.procurementClient.send('procurement.suppliers.find_all', {}));

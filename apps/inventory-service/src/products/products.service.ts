@@ -409,19 +409,27 @@ export class ProductsService implements OnModuleInit {
         inventory.currentQuantity = Number(quantity);
       }
       await this.inventoryRepository.save(inventory);
+    }
 
-      // Emit stock alert: chỉ cảnh báo thiếu hàng nếu sản phẩm đã từng nhập kho hoặc có tồn > 0
-      const currentQty = Number(quantity);
+    // Đồng bộ cảnh báo tồn kho khi thay đổi quantity HOẶC minStockLevel (kể cả tự gỡ cảnh báo nếu tồn >= Min mới)
+    if (
+      (quantity !== undefined && quantity !== null) ||
+      productData.minStockLevel !== undefined
+    ) {
+      const [allInvs, inboundCount] = await Promise.all([
+        this.inventoryRepository.find({ where: { productId: savedProduct.id } }),
+        this.transactionRepository.count({
+          where: { productId: savedProduct.id, type: TransactionType.INBOUND },
+        }),
+      ]);
+      const totalQty = allInvs.reduce((sum, row) => sum + (row.currentQuantity || 0), 0);
+      const hasBeenStocked = totalQty > 0 || inboundCount > 0;
       const minLevel = savedProduct.minStockLevel !== undefined ? savedProduct.minStockLevel : 20;
-      const inboundCount = await this.transactionRepository.count({
-        where: { productId: product.id, type: TransactionType.INBOUND },
-      });
-      const hasBeenStocked = currentQty > 0 || inboundCount > 0;
-      if (hasBeenStocked && currentQty < minLevel) {
+      if (hasBeenStocked) {
         this.notificationClient.emit('product.stock.changed', {
-          productId: product.id,
-          productName: product.name,
-          newStock: currentQty,
+          productId: savedProduct.id,
+          productName: savedProduct.name,
+          newStock: totalQty,
           threshold: minLevel,
           alertType: 'LOW_STOCK',
         });

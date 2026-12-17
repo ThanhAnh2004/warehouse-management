@@ -255,14 +255,14 @@ export class StockService implements OnModuleInit {
     }
 
     const zoneNames: Record<string, string> = {
-      [ZoneType.HIGH_VAL]: 'Khu Nhặt Hàng Nhanh (Công Nghệ Giá Trị Cao)',
-      [ZoneType.LARGE_APPLIANCE]: 'Khu Luân Chuyển Vừa (Điện Máy & Điện Lạnh Cỡ Lớn)',
-      [ZoneType.ACCESSORIES]: 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)',
-      'ZONE-SERVICE-RMA': 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)',
-      'ZONE-ESD-TEMP': 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)',
+      [ZoneType.HIGH_VAL]: 'Khu Thiết Bị Công Nghệ',
+      [ZoneType.LARGE_APPLIANCE]: 'Khu Tivi & Điện Lạnh Cỡ Lớn',
+      [ZoneType.ACCESSORIES]: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
+      'ZONE-SERVICE-RMA': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
+      'ZONE-ESD-TEMP': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
     };
 
-    const zoneLabel = candidate ? (zoneNames[candidate.zone] || candidate.zone) : 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)';
+    const zoneLabel = candidate ? (zoneNames[candidate.zone] || candidate.zone) : 'Khu Phụ Kiện, Linh Kiện & Bảo Hành';
 
     return {
       productId,
@@ -762,75 +762,343 @@ export class StockService implements OnModuleInit {
     return result;
   }
 
-  // --- Saga Order Fulfillment Support ---
-  async reserveStock(data: { productId: string; quantity: number }): Promise<{ success: boolean; locationCode?: string; zone?: string; message?: string }> {
-    const allInvs = await this.inventoryRepository.find({ where: { productId: data.productId } });
-    if (allInvs.length === 0) {
-      return { success: false, message: 'Sản phẩm chưa có trong kho' };
-    }
-    const inv =
-      allInvs.find((i) => (i.currentQuantity || 0) - (i.reservedQuantity || 0) >= data.quantity) ||
-      allInvs[0];
-    const available = (inv.currentQuantity || 0) - (inv.reservedQuantity || 0);
-    if (available < data.quantity) {
-      return { success: false, message: `Không đủ tồn kho khả dụng (Yêu cầu: ${data.quantity}, Khả dụng: ${available})` };
-    }
-    inv.reservedQuantity = (inv.reservedQuantity || 0) + data.quantity;
-    await this.inventoryRepository.save(inv);
-
-    let zone = 'Khu Nhặt Hàng Nhanh';
-    if (inv.location) {
-      const loc = await this.locationRepository.findOne({ where: { code: inv.location } });
-      if (loc && loc.zone) {
-        zone = loc.zone === ZoneType.HIGH_VAL ? 'Khu Nhặt Hàng Nhanh' :
-               loc.zone === ZoneType.LARGE_APPLIANCE ? 'Khu Luân Chuyển Vừa' : 'Khu Mật Độ Cao';
+  // --- Helper: Parse multi-location allocation string (e.g. "D01 (23), A03 (2), DEFAULT_WAREHOUSE (70)" or "A02") ---
+  private parseLocationAllocations(
+    locationCode?: string,
+    fallbackQuantity?: number,
+  ): { location: string; quantity: number }[] {
+    if (!locationCode || !String(locationCode).trim()) return [];
+    const parts = String(locationCode)
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const parsed: { location: string; quantity: number }[] = [];
+    for (const part of parts) {
+      const m = part.match(/^(.+?)\s*\((\d+)\)$/);
+      if (m) {
+        const rawLoc = m[1].trim();
+        const loc = rawLoc === 'Hàng chờ phân kệ' ? 'DEFAULT_WAREHOUSE' : rawLoc;
+        const qty = parseInt(m[2], 10);
+        if (loc && qty > 0) parsed.push({ location: loc, quantity: qty });
+      } else if (parts.length === 1 && fallbackQuantity && fallbackQuantity > 0) {
+        const loc = part === 'Hàng chờ phân kệ' ? 'DEFAULT_WAREHOUSE' : part;
+        parsed.push({ location: loc, quantity: fallbackQuantity });
       }
     }
-
-    return { success: true, locationCode: inv.location || 'A01', zone };
+    return parsed;
   }
 
-  async releaseReserve(data: { productId: string; quantity: number }): Promise<{ success: boolean }> {
-    const allInvs = await this.inventoryRepository.find({ where: { productId: data.productId } });
-    const inv = allInvs.find((i) => (i.reservedQuantity || 0) > 0) || allInvs[0];
-    if (inv) {
-      inv.reservedQuantity = Math.max(0, (inv.reservedQuantity || 0) - data.quantity);
-      await this.inventoryRepository.save(inv);
+  // --- Saga Order Fulfillment Support (Multi-Location Split Reserve / Release / Dispatch) ---
+  async reserveStock(data: { productId: string; quantity: number }): Promise<{
+    success: boolean;
+    locationCode?: string;
+    zone?: string;
+    allocations?: { location: string; quantity: number }[];
+    message?: string;
+  }> {
+    const reqQty = Math.max(0, Number(data.quantity) || 0);
+    if (reqQty <= 0) {
+      return { success: false, message: 'Số lượng yêu cầu phải lớn hơn 0' };
     }
-    return { success: true };
+
+    return this.inventoryRepository.manager.transaction(async (manager) => {
+      const [allInvs, allLocations] = await Promise.all([
+        manager.find(Inventory, { where: { productId: data.productId } }),
+        manager.find(Location),
+      ]);
+
+      if (allInvs.length === 0) {
+        return { success: false, message: 'Sản phẩm chưa có trong kho' };
+      }
+
+      const validLocMap = new Map(allLocations.map((l) => [l.code, l]));
+      const freeOf = (inv: Inventory) =>
+        Math.max(0, (inv.currentQuantity || 0) - (inv.reservedQuantity || 0));
+
+      const totalAvailable = allInvs.reduce((sum, i) => sum + freeOf(i), 0);
+      if (totalAvailable < reqQty) {
+        return {
+          success: false,
+          message: `Không đủ tồn kho khả dụng (Yêu cầu: ${reqQty}, Khả dụng: ${totalAvailable})`,
+        };
+      }
+
+      // Phân tầng ưu tiên lấy hàng chuẩn WMS:
+      // Tier 0: Kệ vật lý chính thức (có trong bảng locations)
+      // Tier 1: Vị trí kệ khác (không phải DEFAULT_WAREHOUSE)
+      // Tier 2: Hàng chờ phân kệ (DEFAULT_WAREHOUSE)
+      const tierOf = (inv: Inventory) => {
+        if (inv.location && inv.location !== 'DEFAULT_WAREHOUSE' && validLocMap.has(inv.location)) return 0;
+        if (inv.location && inv.location !== 'DEFAULT_WAREHOUSE') return 1;
+        return 2;
+      };
+
+      const availableRows = allInvs
+        .filter((inv) => freeOf(inv) > 0)
+        .sort((a, b) => {
+          const td = tierOf(a) - tierOf(b);
+          if (td !== 0) return td;
+          return freeOf(b) - freeOf(a);
+        });
+
+      const allocations: { location: string; quantity: number }[] = [];
+
+      // Ưu tiên 1 kệ đơn lẻ (nếu có 1 kệ vật lý đủ toàn bộ số lượng thì không cần tách kệ)
+      const singlePhysical = availableRows.find((inv) => tierOf(inv) <= 1 && freeOf(inv) >= reqQty);
+      const singleAny = singlePhysical || availableRows.find((inv) => freeOf(inv) >= reqQty);
+
+      if (singlePhysical) {
+        singlePhysical.reservedQuantity = (singlePhysical.reservedQuantity || 0) + reqQty;
+        await manager.save(Inventory, singlePhysical);
+        allocations.push({ location: singlePhysical.location || 'DEFAULT_WAREHOUSE', quantity: reqQty });
+      } else if (singleAny && availableRows.every((inv) => tierOf(inv) === 2)) {
+        // Chỉ còn ở hàng chờ -> giữ gọn tại 1 bản ghi
+        singleAny.reservedQuantity = (singleAny.reservedQuantity || 0) + reqQty;
+        await manager.save(Inventory, singleAny);
+        allocations.push({ location: singleAny.location || 'DEFAULT_WAREHOUSE', quantity: reqQty });
+      } else {
+        // Giữ chỗ đa vị trí: gom lần lượt từ các kệ vật lý trước, sau đó mới lấy tiếp từ hàng chờ
+        let remaining = reqQty;
+        for (const inv of availableRows) {
+          if (remaining <= 0) break;
+          const free = freeOf(inv);
+          if (free <= 0) continue;
+          const take = Math.min(remaining, free);
+          inv.reservedQuantity = (inv.reservedQuantity || 0) + take;
+          await manager.save(Inventory, inv);
+          allocations.push({
+            location: inv.location || 'DEFAULT_WAREHOUSE',
+            quantity: take,
+          });
+          remaining -= take;
+        }
+      }
+
+      const locationCode =
+        allocations.length === 1
+          ? allocations[0].location
+          : allocations.map((a) => `${a.location} (${a.quantity})`).join(', ');
+
+      // Xác định phân khu ưu tiên theo kệ vật lý đầu tiên
+      let zone = 'Khu Thiết Bị Công Nghệ';
+      const firstPhysicalAlloc = allocations.find((a) => validLocMap.has(a.location));
+      const locMeta = firstPhysicalAlloc ? validLocMap.get(firstPhysicalAlloc.location) : undefined;
+      if (locMeta && locMeta.zone) {
+        zone =
+          locMeta.zone === ZoneType.HIGH_VAL
+            ? 'Khu Thiết Bị Công Nghệ'
+            : locMeta.zone === ZoneType.LARGE_APPLIANCE
+            ? 'Khu Tivi & Điện Lạnh Cỡ Lớn'
+            : 'Khu Phụ Kiện, Linh Kiện & Bảo Hành';
+      }
+
+      return { success: true, locationCode, zone, allocations };
+    });
   }
 
-  async deductReservedStock(data: { productId: string; quantity: number; orderNumber: string; createdBy?: string }): Promise<{ success: boolean }> {
-    const allInvs = await this.inventoryRepository.find({ where: { productId: data.productId } });
-    const inv =
-      allInvs.find((i) => (i.reservedQuantity || 0) >= data.quantity) ||
-      allInvs.find((i) => (i.reservedQuantity || 0) > 0) ||
-      allInvs[0];
-    if (!inv) {
-      throw new RpcException(`Không tìm thấy bản ghi tồn kho cho sản phẩm [${data.productId}]`);
-    }
+  async releaseReserve(data: {
+    productId: string;
+    quantity: number;
+    locationCode?: string;
+  }): Promise<{ success: boolean }> {
+    let remaining = Math.max(0, Number(data.quantity) || 0);
+    if (remaining <= 0) return { success: true };
 
-    // Mutate currentQuantity, release reservedQuantity, and append OUTBOUND audit ledger atomically once inside TransactionsService
-    await this.transactionsService.create(
-      {
-        productId: data.productId,
-        type: TransactionType.OUTBOUND,
-        quantity: data.quantity,
-        locationFrom: inv.location || 'A01',
-        locationTo: 'CỬA 02 - OUT',
-        createdBy: data.createdBy || 'Quản trị viên',
-        note: `Xuất kho giao đơn hàng [${data.orderNumber}]`,
-      },
-      { releaseReservedQuantity: data.quantity },
-    );
+    return this.inventoryRepository.manager.transaction(async (manager) => {
+      const allInvs = await manager.find(Inventory, { where: { productId: data.productId } });
+      if (allInvs.length === 0) return { success: true };
 
-    return { success: true };
+      // 1. Ưu tiên giải phóng đúng các kệ đã ghi trong locationCode của đơn hàng
+      const preferred = this.parseLocationAllocations(data.locationCode, remaining);
+      for (const pref of preferred) {
+        if (remaining <= 0) break;
+        const inv = allInvs.find(
+          (i) => i.location === pref.location && (i.reservedQuantity || 0) > 0,
+        );
+        if (!inv) continue;
+        const release = Math.min(remaining, pref.quantity, inv.reservedQuantity || 0);
+        if (release > 0) {
+          inv.reservedQuantity = Math.max(0, (inv.reservedQuantity || 0) - release);
+          await manager.save(Inventory, inv);
+          remaining -= release;
+        }
+      }
+
+      // 2. Fallback: nếu còn dư (đơn cũ không có chi tiết đa vị trí hoặc hàng đã chuyển kệ)
+      if (remaining > 0) {
+        for (const inv of allInvs) {
+          if (remaining <= 0) break;
+          const resQty = inv.reservedQuantity || 0;
+          if (resQty <= 0) continue;
+          const release = Math.min(remaining, resQty);
+          inv.reservedQuantity = Math.max(0, resQty - release);
+          await manager.save(Inventory, inv);
+          remaining -= release;
+        }
+      }
+
+      return { success: true };
+    });
+  }
+
+  async deductReservedStock(data: {
+    productId: string;
+    quantity: number;
+    orderNumber: string;
+    createdBy?: string;
+    locationCode?: string;
+  }): Promise<{ success: boolean; deductions?: { location: string; quantity: number }[] }> {
+    const reqQty = Math.max(0, Number(data.quantity) || 0);
+    if (reqQty <= 0) return { success: true, deductions: [] };
+
+    const deductionsResult = await this.inventoryRepository.manager.transaction(async (manager) => {
+      const [allInvs, allLocations] = await Promise.all([
+        manager.find(Inventory, { where: { productId: data.productId } }),
+        manager.find(Location),
+      ]);
+
+      if (allInvs.length === 0) {
+        throw new RpcException(`Không tìm thấy bản ghi tồn kho cho sản phẩm [${data.productId}]`);
+      }
+
+      const totalCurrent = allInvs.reduce((sum, i) => sum + (i.currentQuantity || 0), 0);
+      if (totalCurrent < reqQty) {
+        throw new RpcException(
+          `Không đủ tồn kho thực tế để xuất đơn [${data.orderNumber}] (Yêu cầu: ${reqQty}, Hiện có: ${totalCurrent})`,
+        );
+      }
+
+      const validLocCodes = new Set(allLocations.map((l) => l.code));
+      const tierOf = (inv: Inventory) => {
+        if (inv.location && inv.location !== 'DEFAULT_WAREHOUSE' && validLocCodes.has(inv.location)) return 0;
+        if (inv.location && inv.location !== 'DEFAULT_WAREHOUSE') return 1;
+        return 2;
+      };
+
+      // Theo dõi số tồn ảo từng bản ghi khi lập kế hoạch trừ đa kệ để tránh trừ trùng
+      const virtualCurr = new Map<string, number>();
+      const virtualRes = new Map<string, number>();
+      for (const inv of allInvs) {
+        virtualCurr.set(inv.id, inv.currentQuantity || 0);
+        virtualRes.set(inv.id, inv.reservedQuantity || 0);
+      }
+
+      const plan: { location: string; quantity: number; releaseReserved: number }[] = [];
+      let remaining = reqQty;
+
+      const scheduleFromInv = (inv: Inventory, desiredQty: number) => {
+        const curr = virtualCurr.get(inv.id) || 0;
+        const res = virtualRes.get(inv.id) || 0;
+        const take = Math.min(remaining, desiredQty, curr);
+        if (take <= 0) return;
+        const releaseRes = Math.min(take, res);
+        virtualCurr.set(inv.id, curr - take);
+        virtualRes.set(inv.id, res - releaseRes);
+        remaining -= take;
+
+        const existingPlan = plan.find((p) => p.location === inv.location);
+        if (existingPlan) {
+          existingPlan.quantity += take;
+          existingPlan.releaseReserved += releaseRes;
+        } else {
+          plan.push({
+            location: inv.location || 'DEFAULT_WAREHOUSE',
+            quantity: take,
+            releaseReserved: releaseRes,
+          });
+        }
+      };
+
+      // Bước 1: Ưu tiên trừ đúng các vị trí đã giữ chỗ ghi trên đơn hàng
+      const preferred = this.parseLocationAllocations(data.locationCode, reqQty);
+      for (const pref of preferred) {
+        if (remaining <= 0) break;
+        const candidates = allInvs.filter((i) => i.location === pref.location);
+        let prefLeft = pref.quantity;
+        for (const inv of candidates) {
+          if (remaining <= 0 || prefLeft <= 0) break;
+          const before = remaining;
+          scheduleFromInv(inv, prefLeft);
+          prefLeft -= before - remaining;
+        }
+      }
+
+      // Bước 2: Nếu vẫn còn thiếu (đơn cũ hoặc hàng đã di chuyển kệ), ưu tiên trừ các kệ đang có reservedQuantity > 0
+      if (remaining > 0) {
+        const reservedRows = [...allInvs]
+          .filter((inv) => (virtualRes.get(inv.id) || 0) > 0 && (virtualCurr.get(inv.id) || 0) > 0)
+          .sort((a, b) => {
+            const td = tierOf(a) - tierOf(b);
+            if (td !== 0) return td;
+            return (virtualRes.get(b.id) || 0) - (virtualRes.get(a.id) || 0);
+          });
+        for (const inv of reservedRows) {
+          if (remaining <= 0) break;
+          scheduleFromInv(inv, virtualRes.get(inv.id) || 0);
+        }
+      }
+
+      // Bước 3: Quét nốt các kệ còn hàng thực tế (kệ vật lý trước, hàng chờ sau)
+      if (remaining > 0) {
+        const otherRows = [...allInvs]
+          .filter((inv) => (virtualCurr.get(inv.id) || 0) > 0)
+          .sort((a, b) => {
+            const td = tierOf(a) - tierOf(b);
+            if (td !== 0) return td;
+            return (virtualCurr.get(b.id) || 0) - (virtualCurr.get(a.id) || 0);
+          });
+        for (const inv of otherRows) {
+          if (remaining <= 0) break;
+          scheduleFromInv(inv, virtualCurr.get(inv.id) || 0);
+        }
+      }
+
+      if (remaining > 0) {
+        throw new RpcException(
+          `Không thể phân bổ đủ số lượng trừ kho cho đơn [${data.orderNumber}] (còn thiếu ${remaining}).`,
+        );
+      }
+
+      // Thực thi trừ tồn từng kệ & ghi sổ cái OUTBOUND nguyên tử trong cùng 1 ACID transaction
+      const formatLocLabel = (loc: string) =>
+        loc === 'DEFAULT_WAREHOUSE' ? 'Hàng chờ phân kệ' : `Kệ ${loc}`;
+
+      for (const step of plan) {
+        await this.transactionsService.create(
+          {
+            productId: data.productId,
+            type: TransactionType.OUTBOUND,
+            quantity: step.quantity,
+            locationFrom: step.location,
+            locationTo: 'CỬA 02 - OUT',
+            createdBy: data.createdBy || 'Quản trị viên',
+            note:
+              plan.length > 1
+                ? `Xuất kho đa vị trí (${formatLocLabel(step.location)}: ${step.quantity}/${reqQty}) giao đơn hàng [${data.orderNumber}]`
+                : `Xuất kho giao đơn hàng [${data.orderNumber}]`,
+          },
+          {
+            releaseReservedQuantity: step.releaseReserved,
+            manager,
+            skipAlert: true,
+          },
+        );
+      }
+
+      return plan.map((p) => ({ location: p.location, quantity: p.quantity }));
+    });
+
+    // Sau khi transaction commit toàn bộ các kệ thành công -> phát 1 sự kiện kiểm tra cảnh báo tồn kho duy nhất
+    await this.checkAndEmitAlert(data.productId, 0);
+
+    return { success: true, deductions: deductionsResult };
   }
 
   // --- Procurement PO Receiving Support ---
+  // Chuẩn WMS: Hàng mới nhập qua CỬA 01 - IN luôn vào Hàng chờ phân kệ (DEFAULT_WAREHOUSE)
+  // để nhân viên kiểm đếm và chủ động phân bổ lên kệ, không tự động cộng thẳng vào kệ đang có.
   async receiveProcurementGoods(data: { productId: string; quantity: number; poNumber: string; supplierName: string; unitPrice?: number; createdBy?: string }): Promise<{ success: boolean; locationCode: string }> {
-    const inv = await this.inventoryRepository.findOne({ where: { productId: data.productId } });
-    const locationCode = inv?.location || 'A01';
+    const locationCode = 'DEFAULT_WAREHOUSE';
 
     // Delegate both ACID stock increment and INBOUND audit ledger creation once to TransactionsService
     await this.transactionsService.create(
@@ -841,7 +1109,7 @@ export class StockService implements OnModuleInit {
         locationFrom: 'CỬA 01 - IN',
         locationTo: locationCode,
         createdBy: data.createdBy || 'Quản trị viên',
-        note: `Nhập kho từ đơn mua hàng [${data.poNumber}] - NCC: ${data.supplierName}`,
+        note: `Nhập kho từ đơn mua hàng [${data.poNumber}] - NCC: ${data.supplierName} (Chờ phân kệ)`,
       },
       data.unitPrice !== undefined ? { unitPrice: Number(data.unitPrice) } : undefined,
     );

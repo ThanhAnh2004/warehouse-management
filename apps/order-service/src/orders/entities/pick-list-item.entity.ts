@@ -25,7 +25,7 @@ export class PickListItem {
   @Column({ default: 'A01' })
   locationCode: string;
 
-  @Column({ default: 'Khu Nhặt Hàng Nhanh' })
+  @Column({ default: 'Khu Thiết Bị Công Nghệ' })
   zone: string;
 
   @Column({ type: 'int' })

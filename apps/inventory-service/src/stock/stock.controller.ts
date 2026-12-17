@@ -73,12 +73,12 @@ export class StockController {
   }
 
   @MessagePattern('stock.release_reserve')
-  releaseReserve(@Payload() data: { productId: string; quantity: number }) {
+  releaseReserve(@Payload() data: { productId: string; quantity: number; locationCode?: string }) {
     return this.stockService.releaseReserve(data);
   }
 
   @MessagePattern('stock.deduct_reserved')
-  deductReservedStock(@Payload() data: { productId: string; quantity: number; orderNumber: string; createdBy?: string }) {
+  deductReservedStock(@Payload() data: { productId: string; quantity: number; orderNumber: string; createdBy?: string; locationCode?: string }) {
     return this.stockService.deductReservedStock(data);
   }
 
