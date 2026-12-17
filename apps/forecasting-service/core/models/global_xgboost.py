@@ -182,6 +182,7 @@ class GlobalXGBoostForecaster:
             "feature_cols": self.metadata.get("feature_cols", []),
             "pid_to_code": self.metadata.get("pid_to_code", {}),
             "product_stats": self.metadata.get("product_stats", {}),
+            "category_stats": {str(k): float(v) for k, v in self.metadata.get("category_stats", {}).items()},
         }
 
         with open(metadata_path, "w", encoding="utf-8") as f:
@@ -204,6 +205,7 @@ class GlobalXGBoostForecaster:
             "pid_to_code": meta.get("pid_to_code", {}),
             "code_to_pid": {int(v): k for k, v in meta.get("pid_to_code", {}).items()},
             "product_stats": meta.get("product_stats", {}),
+            "category_stats": {int(k): float(v) for k, v in meta.get("category_stats", {}).items()},
         }
         self.evaluation_metrics = meta.get("evaluation_metrics", {})
 

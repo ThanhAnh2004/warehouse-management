@@ -16,6 +16,7 @@ export interface CreateTransactionOptions {
   releaseReservedQuantity?: number;
   unitPrice?: number;
   skipStockMutation?: boolean;
+  skipAlert?: boolean;
   manager?: EntityManager;
 }
 
@@ -217,14 +218,16 @@ export class TransactionsService implements OnModuleInit {
         }
 
         case TransactionType.ADJUSTMENT: {
-          const locCode = locationTo || locationFrom || DEFAULT_WAREHOUSE;
+          const locCode = locationTo || locationFrom || 'DEFAULT_WAREHOUSE';
           targetLocationForAlert = locCode;
           const locEntity = await manager.findOne(Location, { where: { code: locCode } });
 
           let inv = await manager.findOne(Inventory, { where: { productId, location: locCode } });
           if (!inv) {
             if (quantity < 0) {
-              throw new RpcException(`Không thể kiểm kê giảm âm cho vị trí chưa có hàng tồn [${locCode}].`);
+              throw new RpcException(
+                `Không thể kiểm kê giảm tồn tại ${formatLoc(locCode)} vì vị trí này chưa có hàng tồn.`,
+              );
             }
             inv = manager.create(Inventory, {
               productId,
@@ -232,20 +235,32 @@ export class TransactionsService implements OnModuleInit {
               locationId: locEntity?.id,
               currentQuantity: quantity,
               reservedQuantity: 0,
-              createdBy: createdBy || 'system',
+              createdBy: createdBy || 'Quản trị viên',
             });
           } else {
-            if (inv.currentQuantity + quantity < 0) {
-              throw new RpcException(`Tồn kho sau kiểm kê không thể âm (Hiện tại: ${inv.currentQuantity}, điều chỉnh: ${quantity}).`);
+            const reserved = inv.reservedQuantity || 0;
+            const available = Math.max(0, inv.currentQuantity - reserved);
+            if (quantity < 0) {
+              const deduct = Math.abs(quantity);
+              if (deduct > available) {
+                throw new RpcException(
+                  reserved > 0
+                    ? `Không đủ tồn kho khả dụng tại ${formatLoc(locCode)} (Tổng tồn: ${inv.currentQuantity}, đang giữ chỗ đơn hàng: ${reserved}, khả dụng: ${available}, yêu cầu giảm: ${deduct}).`
+                    : `Tồn kho tại ${formatLoc(locCode)} không đủ để giảm (Hiện tại: ${inv.currentQuantity}, yêu cầu giảm: ${deduct}).`,
+                );
+              }
             }
             inv.currentQuantity += quantity;
+            if (locEntity && !inv.locationId) {
+              inv.locationId = locEntity.id;
+            }
           }
           await manager.save(Inventory, inv);
           newStockForAlert = inv.currentQuantity;
 
           stepLogs.push({
             step: 'STOCK_ADJUSTMENT_ACID',
-            action: `Kiểm kê điều chỉnh ${quantity > 0 ? '+' + quantity : quantity} tại Kệ [${locCode}]. Tồn kho mới: ${inv.currentQuantity}`,
+            action: `Kiểm kê điều chỉnh ${quantity > 0 ? '+' + quantity : quantity} tại ${formatLoc(locCode)}. Tồn kho mới: ${inv.currentQuantity}`,
             status: 'SUCCESS',
             timestamp: new Date().toISOString(),
           });
@@ -298,7 +313,7 @@ export class TransactionsService implements OnModuleInit {
       // 5. Tính tổng tồn kho toàn kho (cộng tất cả các kệ) và kích hoạt sự kiện cảnh báo
       //    Bỏ qua TRANSFER vì chuyển kệ nội bộ không làm thay đổi tổng tồn toàn kho.
       let totalStockAfterMutation: number | null = null;
-      if (!options?.skipStockMutation && type !== TransactionType.TRANSFER) {
+      if (!options?.skipStockMutation && !options?.skipAlert && type !== TransactionType.TRANSFER) {
         const allProductInvs = await manager.find(Inventory, { where: { productId } });
         totalStockAfterMutation = allProductInvs.reduce(
           (sum, row) => sum + (row.currentQuantity || 0),
@@ -447,20 +462,129 @@ export class TransactionsService implements OnModuleInit {
   }
 
   async update(id: string, dto: { quantity?: number; note?: string }): Promise<Transaction> {
-    const tx = await this.transactionRepository.findOne({ where: { id } });
-    if (!tx) throw new RpcException('Không tìm thấy giao dịch.');
+    const result = await this.dataSource.transaction(async (manager) => {
+      const tx = await manager.findOne(Transaction, { where: { id } });
+      if (!tx) throw new RpcException('Không tìm thấy giao dịch.');
 
-    if (dto.note !== undefined) {
-      tx.note = dto.note;
+      let alertProduct: Product | null = null;
+      let totalStockAfter: number | null = null;
+
+      if (
+        tx.type === TransactionType.ADJUSTMENT &&
+        dto.quantity !== undefined &&
+        Number(dto.quantity) !== tx.quantity
+      ) {
+        const newQty = Number(dto.quantity);
+        if (!Number.isFinite(newQty) || newQty === 0) {
+          throw new RpcException('Số lượng điều chỉnh kiểm kê phải khác 0.');
+        }
+        const delta = newQty - tx.quantity;
+        const locCode = tx.locationTo || tx.locationFrom || 'DEFAULT_WAREHOUSE';
+        const locLabel = locCode === 'DEFAULT_WAREHOUSE' ? 'Hàng chờ phân kệ' : `Kệ ${locCode}`;
+        const locEntity = await manager.findOne(Location, { where: { code: locCode } });
+
+        let inv = await manager.findOne(Inventory, { where: { productId: tx.productId, location: locCode } });
+        if (!inv) {
+          if (delta < 0) {
+            throw new RpcException(`Không đủ tồn kho khả dụng tại ${locLabel} để cập nhật giảm thêm ${Math.abs(delta)}.`);
+          }
+          inv = manager.create(Inventory, {
+            productId: tx.productId,
+            location: locCode,
+            locationId: locEntity?.id,
+            currentQuantity: delta,
+            reservedQuantity: 0,
+            createdBy: tx.createdBy || 'Quản trị viên',
+          });
+        } else {
+          const reserved = inv.reservedQuantity || 0;
+          const available = Math.max(0, inv.currentQuantity - reserved);
+          if (delta < 0 && Math.abs(delta) > available) {
+            throw new RpcException(
+              reserved > 0
+                ? `Không đủ tồn kho khả dụng tại ${locLabel} để giảm thêm ${Math.abs(delta)} (Tổng tồn: ${inv.currentQuantity}, đang giữ chỗ: ${reserved}, khả dụng: ${available}).`
+                : `Tồn kho tại ${locLabel} không đủ để giảm thêm ${Math.abs(delta)} (Hiện tại: ${inv.currentQuantity}).`,
+            );
+          }
+          inv.currentQuantity += delta;
+        }
+        await manager.save(Inventory, inv);
+        tx.quantity = newQty;
+
+        alertProduct = await manager.findOne(Product, { where: { id: tx.productId } });
+        const allInvs = await manager.find(Inventory, { where: { productId: tx.productId } });
+        totalStockAfter = allInvs.reduce((sum, row) => sum + (row.currentQuantity || 0), 0);
+      }
+
+      if (dto.note !== undefined) {
+        tx.note = dto.note;
+      }
+
+      const saved = await manager.save(Transaction, tx);
+      return { saved, alertProduct, totalStockAfter };
+    });
+
+    if (result.alertProduct && result.totalStockAfter !== null) {
+      this.checkAndEmitAlert(result.alertProduct, result.totalStockAfter);
     }
-    return this.transactionRepository.save(tx);
+
+    return result.saved;
   }
 
   async delete(id: string): Promise<{ success: boolean; message: string }> {
-    const tx = await this.transactionRepository.findOne({ where: { id } });
-    if (!tx) throw new RpcException('Không tìm thấy giao dịch.');
+    const result = await this.dataSource.transaction(async (manager) => {
+      const tx = await manager.findOne(Transaction, { where: { id } });
+      if (!tx) throw new RpcException('Không tìm thấy giao dịch.');
 
-    await this.transactionRepository.remove(tx);
+      let alertProduct: Product | null = null;
+      let totalStockAfter: number | null = null;
+
+      if (tx.type === TransactionType.ADJUSTMENT && tx.quantity !== 0) {
+        const revertDelta = -tx.quantity;
+        const locCode = tx.locationTo || tx.locationFrom || 'DEFAULT_WAREHOUSE';
+        const locLabel = locCode === 'DEFAULT_WAREHOUSE' ? 'Hàng chờ phân kệ' : `Kệ ${locCode}`;
+        const locEntity = await manager.findOne(Location, { where: { code: locCode } });
+
+        let inv = await manager.findOne(Inventory, { where: { productId: tx.productId, location: locCode } });
+        if (!inv) {
+          if (revertDelta > 0) {
+            inv = manager.create(Inventory, {
+              productId: tx.productId,
+              location: locCode,
+              locationId: locEntity?.id,
+              currentQuantity: revertDelta,
+              reservedQuantity: 0,
+              createdBy: tx.createdBy || 'Quản trị viên',
+            });
+            await manager.save(Inventory, inv);
+          }
+        } else {
+          const reserved = inv.reservedQuantity || 0;
+          const available = Math.max(0, inv.currentQuantity - reserved);
+          if (revertDelta < 0 && Math.abs(revertDelta) > available) {
+            throw new RpcException(
+              reserved > 0
+                ? `Không thể hoàn tác phiếu tăng tồn tại ${locLabel} vì cần trừ ${Math.abs(revertDelta)} nhưng chỉ còn ${available} khả dụng (đang giữ chỗ: ${reserved}).`
+                : `Không thể hoàn tác phiếu tăng tồn tại ${locLabel} vì tồn hiện tại (${inv.currentQuantity}) nhỏ hơn số lượng cần hoàn tác (${Math.abs(revertDelta)}).`,
+            );
+          }
+          inv.currentQuantity += revertDelta;
+          await manager.save(Inventory, inv);
+        }
+
+        alertProduct = await manager.findOne(Product, { where: { id: tx.productId } });
+        const allInvs = await manager.find(Inventory, { where: { productId: tx.productId } });
+        totalStockAfter = allInvs.reduce((sum, row) => sum + (row.currentQuantity || 0), 0);
+      }
+
+      await manager.remove(Transaction, tx);
+      return { alertProduct, totalStockAfter };
+    });
+
+    if (result.alertProduct && result.totalStockAfter !== null) {
+      this.checkAndEmitAlert(result.alertProduct, result.totalStockAfter);
+    }
+
     return { success: true, message: 'Đã xóa giao dịch thành công.' };
   }
 

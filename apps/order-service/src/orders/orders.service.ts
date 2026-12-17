@@ -1,7 +1,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ClientProxy } from '@nestjs/microservices';
+import { ClientProxy, RpcException } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import { Order, OrderStatus, OrderType } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
@@ -91,8 +91,8 @@ export class OrdersService {
     }
     savedOrder.items = orderItems;
 
-    // --- SAGA STEP 2: RESERVE STOCK IN INVENTORY SERVICE ---
-    const reservedItems: { productId: string; quantity: number }[] = [];
+    // --- SAGA STEP 2: RESERVE STOCK IN INVENTORY SERVICE (MULTI-LOCATION) ---
+    const reservedItems: { productId: string; quantity: number; locationCode?: string }[] = [];
     let isSagaSuccess = true;
     let failureReason = '';
 
@@ -108,16 +108,21 @@ export class OrdersService {
         if (res && res.success) {
           item.allocatedQuantity = item.quantity;
           item.locationCode = res.locationCode || 'A01';
-          item.zone = res.zone || 'Khu Nhặt Hàng Nhanh';
+          item.zone = res.zone || 'Khu Thiết Bị Công Nghệ';
           await this.orderItemRepository.save(item);
           reservedItems.push({
             productId: item.productId,
             quantity: item.quantity,
+            locationCode: item.locationCode,
           });
 
+          const prettyLoc = String(item.locationCode || '').replace(
+            /DEFAULT_WAREHOUSE/g,
+            'Hàng chờ phân kệ',
+          );
           sagaTrace.push({
             step: 'STOCK_RESERVED',
-            action: `Khóa thành công ${item.quantity} chiếc [${item.sku}] tại vị trí ${item.locationCode}`,
+            action: `Khóa thành công ${item.quantity} chiếc [${item.sku}] tại vị trí ${prettyLoc}`,
             status: 'SUCCESS',
             timestamp: new Date().toISOString(),
           });
@@ -193,7 +198,7 @@ export class OrdersService {
       plItem.productName = item.productName;
       plItem.sku = item.sku;
       plItem.locationCode = item.locationCode || 'A01';
-      plItem.zone = item.zone || 'Khu Nhặt Hàng Nhanh';
+      plItem.zone = item.zone || 'Khu Thiết Bị Công Nghệ';
       plItem.quantityToPick = item.quantity;
       plItem.pickedQuantity = 0;
       plItem.isPicked = false;
@@ -323,28 +328,45 @@ export class OrdersService {
       throw new Error('Đơn hàng hiện không ở trạng thái sẵn sàng xuất kho.');
     }
 
-    // Trừ kho thực tế trong inventory service
+    // Trừ kho thực tế đa vị trí trong inventory service (trừ đúng từng kệ chứa hàng)
+    const dispatchSummaryParts: string[] = [];
     for (const item of order.items || []) {
       try {
-        await firstValueFrom(
+        const res: any = await firstValueFrom(
           this.inventoryClient.send('stock.deduct_reserved', {
             productId: item.productId,
             quantity: item.quantity,
             orderNumber: order.orderNumber,
             createdBy,
+            locationCode: item.locationCode,
           }),
         );
+        if (Array.isArray(res?.deductions) && res.deductions.length > 0) {
+          const locDesc = res.deductions
+            .map(
+              (d: any) =>
+                `${d.location === 'DEFAULT_WAREHOUSE' ? 'Hàng chờ phân kệ' : `Kệ ${d.location}`} (-${d.quantity})`,
+            )
+            .join(', ');
+          dispatchSummaryParts.push(`${item.sku}: ${locDesc}`);
+        }
       } catch (err: any) {
-        this.logger.error(`Lỗi trừ kho khi xuất xưởng đơn: ${err.message}`);
+        this.logger.error(`Lỗi trừ kho khi xuất xưởng đơn: ${err?.message || err}`);
+        throw new RpcException(
+          err?.message || `Lỗi trừ tồn kho cho sản phẩm [${item.sku}] khi xuất kho đơn ${order.orderNumber}`,
+        );
       }
     }
 
     order.status = OrderStatus.DISPATCHED;
     if (Array.isArray(order.sagaTrace)) {
+      const detailSuffix =
+        dispatchSummaryParts.length > 0
+          ? ` Chi tiết trừ kệ: ${dispatchSummaryParts.join(' | ')}.`
+          : '';
       order.sagaTrace.push({
         step: 'ORDER_DISPATCHED',
-        action:
-          'Đã xuất kho thực tế qua Cửa Xuất Hàng (Cửa 02). Hoàn tất đơn hàng.',
+        action: `Đã xuất kho thực tế qua Cửa Xuất Hàng (Cửa 02).${detailSuffix}`,
         status: 'SUCCESS',
         timestamp: new Date().toISOString(),
       });
@@ -382,6 +404,7 @@ export class OrdersService {
               this.inventoryClient.send('stock.release_reserve', {
                 productId: item.productId,
                 quantity: qtyToRelease,
+                locationCode: item.locationCode,
               }),
             );
           } catch (err: any) {

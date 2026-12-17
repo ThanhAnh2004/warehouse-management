@@ -211,7 +211,7 @@ export class InventoryController {
   }
 
   @Get('stock/:productId')
-  @RequireAnyPermissions('stock:read', 'products:read')
+  @RequireAnyPermissions('stock:read', 'products:read', 'adjustments:read', 'adjustments:create')
   getStock(@Param('productId') productId: string) {
     return this.inventoryClient.send('inventory.get_stock', productId);
   }
@@ -239,7 +239,7 @@ export class InventoryController {
   }
 
   @Get('locations')
-  @RequireAnyPermissions('locations:read', 'locations:allocate', 'stock:read', 'dashboard:read', 'reports:read', 'transactions:read')
+  @RequireAnyPermissions('locations:read', 'locations:allocate', 'stock:read', 'dashboard:read', 'reports:read', 'transactions:read', 'adjustments:read', 'adjustments:create')
   getAllLocations() {
     return this.inventoryClient.send('location.find_all', {});
   }
