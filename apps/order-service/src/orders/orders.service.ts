@@ -108,7 +108,7 @@ export class OrdersService {
         if (res && res.success) {
           item.allocatedQuantity = item.quantity;
           item.locationCode = res.locationCode || 'A01';
-          item.zone = res.zone || 'Khu Thiết Bị Công Nghệ';
+          item.zone = res.zone || 'Khu Nhặt Hàng Nhanh';
           await this.orderItemRepository.save(item);
           reservedItems.push({
             productId: item.productId,
@@ -198,7 +198,7 @@ export class OrdersService {
       plItem.productName = item.productName;
       plItem.sku = item.sku;
       plItem.locationCode = item.locationCode || 'A01';
-      plItem.zone = item.zone || 'Khu Thiết Bị Công Nghệ';
+      plItem.zone = item.zone || 'Khu Nhặt Hàng Nhanh';
       plItem.quantityToPick = item.quantity;
       plItem.pickedQuantity = 0;
       plItem.isPicked = false;

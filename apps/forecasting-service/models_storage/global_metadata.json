@@ -1,9 +1,9 @@
 {
   "evaluation_metrics": {
-    "mae": 0.816,
-    "rmse": 1.206,
-    "wape": 0.6587,
-    "accuracy": 34.13
+    "mae": 0.818,
+    "rmse": 1.213,
+    "wape": 0.6574,
+    "accuracy": 34.26
   },
   "feature_cols": [
     "lag_1",
@@ -63,60 +63,64 @@
     "20202020-2020-2020-2020-202020202020": 27,
     "21212121-2121-2121-2121-212121212121": 28,
     "22222222-2223-2222-2222-222222222222": 29,
-    "23232323-2323-2323-2323-232323232323": 30,
-    "24242424-2424-2424-2424-242424242424": 31,
-    "242f0418-d713-4818-bfe4-aee3cf1efaf4": 32,
-    "25252525-2525-2525-2525-252525252525": 33,
-    "26262626-2626-2626-2626-262626262626": 34,
-    "27272727-2727-2727-2727-272727272727": 35,
-    "28282828-2828-2828-2828-282828282828": 36,
-    "29292929-2929-2929-2929-292929292929": 37,
-    "2dddf216-abeb-449f-81e1-fc6ee316f856": 38,
-    "30303030-3030-3030-3030-303030303030": 39,
-    "30fd2d08-ea93-4815-8850-9cb6edafb7b8": 40,
-    "37a0d9b6-e6d0-4c57-89b9-a7727cdf75ea": 41,
-    "3d394e82-5e08-4981-8f70-c66bdd5a0e7c": 42,
-    "4650a484-1306-4310-a325-31809f112f5b": 43,
-    "49154591-7fab-4183-9d44-53d6ef62bb0e": 44,
-    "4d89d3ec-da5c-4679-a129-f49f8b1b1c24": 45,
-    "4f04c363-e945-4b3b-9d3f-8b8462ff654a": 46,
-    "523ffa0e-6249-4a80-9537-ed4677f7cf9d": 47,
-    "5a5c916f-3877-47c3-8e88-e5c1c34cbc1f": 48,
-    "60fc5a30-a24a-43b5-8985-e389c2dc6dd7": 49,
-    "62f9c2d9-9eeb-4098-a080-b8b61890d855": 50,
-    "6756802d-f100-40d2-850d-984869fb846e": 51,
-    "6bd835ac-1820-418f-b305-ae393cf159bd": 52,
-    "6fdd1f84-b4c2-49a7-b5d7-5108eddcd484": 53,
-    "71d5ba16-ed78-45c5-9ef2-0704a4b3224a": 54,
-    "805121c6-0079-47ed-a04c-875d9984aaff": 55,
-    "80a17e0d-10aa-4999-a03b-7f6d86ab549c": 56,
-    "8254cb66-81b2-4677-86aa-4eeaaac856ca": 57,
-    "862b229b-ecb8-4616-856b-d7abd04eeb20": 58,
-    "88de1da6-65d8-4b2a-9f3f-c6359dba66c2": 59,
-    "8fef8d9f-24f4-4d87-a7ef-abebd73f99a0": 60,
-    "947378a7-9730-4df3-a27a-7ef79c037999": 61,
-    "a3135059-4d81-4036-8be9-ea24e0540025": 62,
-    "ad4fa7e4-7f9d-4313-b9e6-49d3a32d5d61": 63,
-    "adbc23e1-201e-4464-82f1-18a7a14f21b3": 64,
-    "b20a2ae0-f6ea-4dc0-8c8b-382b06515299": 65,
-    "b3c8a1b6-413d-40e6-b3f8-06f8c2b7c81a": 66,
-    "b9211aea-b100-40ff-aa4e-09266c01fcac": 67,
-    "b94577dc-467b-40b0-933e-1216aaa58bfa": 68,
-    "bbc36913-f686-4af0-a172-a1d354e4e776": 69,
-    "d0785269-776d-4660-8d38-01262dc875be": 70,
-    "e062cc17-5272-4682-866f-bbc67aa8d06b": 71,
-    "ebafde27-a493-49b8-b6e9-15fce8a90d8f": 72,
-    "f5d2be74-49ff-4b6d-8d3d-6a1c5051604e": 73,
-    "f8916439-aca0-45df-a7c9-6cecca798fa9": 74,
-    "fe1bea41-cc36-4e96-a6d1-9fae1e219040": 75,
-    "ffc548ec-a50a-41fb-adc3-a348598bf749": 76
+    "22e22dcd-c0c0-4335-8cc0-0dc0eec23cc7": 30,
+    "23232323-2323-2323-2323-232323232323": 31,
+    "24242424-2424-2424-2424-242424242424": 32,
+    "242f0418-d713-4818-bfe4-aee3cf1efaf4": 33,
+    "25252525-2525-2525-2525-252525252525": 34,
+    "26262626-2626-2626-2626-262626262626": 35,
+    "27272727-2727-2727-2727-272727272727": 36,
+    "28282828-2828-2828-2828-282828282828": 37,
+    "29292929-2929-2929-2929-292929292929": 38,
+    "2dddf216-abeb-449f-81e1-fc6ee316f856": 39,
+    "30303030-3030-3030-3030-303030303030": 40,
+    "30fd2d08-ea93-4815-8850-9cb6edafb7b8": 41,
+    "312e7cba-c423-4775-a264-b6fe6a2298be": 42,
+    "37a0d9b6-e6d0-4c57-89b9-a7727cdf75ea": 43,
+    "3d394e82-5e08-4981-8f70-c66bdd5a0e7c": 44,
+    "4650a484-1306-4310-a325-31809f112f5b": 45,
+    "49154591-7fab-4183-9d44-53d6ef62bb0e": 46,
+    "4d89d3ec-da5c-4679-a129-f49f8b1b1c24": 47,
+    "4f04c363-e945-4b3b-9d3f-8b8462ff654a": 48,
+    "523ffa0e-6249-4a80-9537-ed4677f7cf9d": 49,
+    "5a5c916f-3877-47c3-8e88-e5c1c34cbc1f": 50,
+    "60fc5a30-a24a-43b5-8985-e389c2dc6dd7": 51,
+    "62f9c2d9-9eeb-4098-a080-b8b61890d855": 52,
+    "6756802d-f100-40d2-850d-984869fb846e": 53,
+    "6bd835ac-1820-418f-b305-ae393cf159bd": 54,
+    "6fdd1f84-b4c2-49a7-b5d7-5108eddcd484": 55,
+    "71d5ba16-ed78-45c5-9ef2-0704a4b3224a": 56,
+    "7fdf2af8-aadc-416c-b2c6-bc50c76f58dc": 57,
+    "805121c6-0079-47ed-a04c-875d9984aaff": 58,
+    "80a17e0d-10aa-4999-a03b-7f6d86ab549c": 59,
+    "8254cb66-81b2-4677-86aa-4eeaaac856ca": 60,
+    "862b229b-ecb8-4616-856b-d7abd04eeb20": 61,
+    "88de1da6-65d8-4b2a-9f3f-c6359dba66c2": 62,
+    "8fef8d9f-24f4-4d87-a7ef-abebd73f99a0": 63,
+    "947378a7-9730-4df3-a27a-7ef79c037999": 64,
+    "a3135059-4d81-4036-8be9-ea24e0540025": 65,
+    "ad4fa7e4-7f9d-4313-b9e6-49d3a32d5d61": 66,
+    "adbc23e1-201e-4464-82f1-18a7a14f21b3": 67,
+    "b20a2ae0-f6ea-4dc0-8c8b-382b06515299": 68,
+    "b3c8a1b6-413d-40e6-b3f8-06f8c2b7c81a": 69,
+    "b9211aea-b100-40ff-aa4e-09266c01fcac": 70,
+    "b94577dc-467b-40b0-933e-1216aaa58bfa": 71,
+    "bbc36913-f686-4af0-a172-a1d354e4e776": 72,
+    "d0785269-776d-4660-8d38-01262dc875be": 73,
+    "dc87353c-fd08-47bc-88f1-f026b4674ae5": 74,
+    "e062cc17-5272-4682-866f-bbc67aa8d06b": 75,
+    "ebafde27-a493-49b8-b6e9-15fce8a90d8f": 76,
+    "f5d2be74-49ff-4b6d-8d3d-6a1c5051604e": 77,
+    "f8916439-aca0-45df-a7c9-6cecca798fa9": 78,
+    "fe1bea41-cc36-4e96-a6d1-9fae1e219040": 79,
+    "ffc548ec-a50a-41fb-adc3-a348598bf749": 80
   },
   "product_stats": {
     "01111111-1111-1111-1111-111111111111": {
-      "product_mean_demand": 1.763013698630137,
-      "product_std_demand": 2.765244513418376,
+      "product_mean_demand": 1.7664835164835164,
+      "product_std_demand": 2.768122652441373,
       "product_max_demand": 12.0,
-      "product_record_count": 730
+      "product_record_count": 728
     },
     "02222222-2222-2222-2222-222222222222": {
       "product_mean_demand": 1.701949860724234,
@@ -149,10 +153,10 @@
       "product_record_count": 729
     },
     "05555555-5555-5555-5555-555555555555": {
-      "product_mean_demand": 1.7191780821917808,
-      "product_std_demand": 2.8311940234508337,
+      "product_mean_demand": 1.7248968363136177,
+      "product_std_demand": 2.835464966822553,
       "product_max_demand": 13.0,
-      "product_record_count": 730
+      "product_record_count": 727
     },
     "06106432-ac24-40a0-beec-21042ac7561f": {
       "product_mean_demand": 0.9038461538461539,
@@ -197,10 +201,10 @@
       "product_record_count": 722
     },
     "10101010-1010-1010-1010-101010101010": {
-      "product_mean_demand": 1.6195205479452055,
-      "product_std_demand": 2.779575539733474,
-      "product_max_demand": 14.0,
-      "product_record_count": 730
+      "product_mean_demand": 1.6327479338842976,
+      "product_std_demand": 2.8143539602051084,
+      "product_max_demand": 14.375,
+      "product_record_count": 726
     },
     "11111111-1112-1111-1111-111111111111": {
       "product_mean_demand": 2.381868131868132,
@@ -221,16 +225,16 @@
       "product_record_count": 718
     },
     "138c820b-54f6-41a6-bebf-6b8908cf036f": {
-      "product_mean_demand": 0.8830369357045144,
-      "product_std_demand": 1.6781975453955744,
+      "product_mean_demand": 0.8895833333333333,
+      "product_std_demand": 1.684064146228139,
       "product_max_demand": 8.5,
-      "product_record_count": 731
+      "product_record_count": 720
     },
     "14141414-1414-1414-1414-141414141414": {
-      "product_mean_demand": 1.9732876712328766,
-      "product_std_demand": 3.0512133471535554,
+      "product_mean_demand": 1.9798275862068966,
+      "product_std_demand": 3.0515121979784734,
       "product_max_demand": 15.0,
-      "product_record_count": 730
+      "product_record_count": 725
     },
     "15151515-1515-1515-1515-151515151515": {
       "product_mean_demand": 2.4139118457300275,
@@ -269,10 +273,10 @@
       "product_record_count": 729
     },
     "1bd40311-e829-4f58-a196-9100a4a95211": {
-      "product_mean_demand": 0.7013698630136986,
-      "product_std_demand": 1.301684172569967,
+      "product_mean_demand": 0.7019230769230769,
+      "product_std_demand": 1.303164632737133,
       "product_max_demand": 8.0,
-      "product_record_count": 730
+      "product_record_count": 728
     },
     "20202020-2020-2020-2020-202020202020": {
       "product_mean_demand": 6.911111111111111,
@@ -291,6 +295,12 @@
       "product_std_demand": 2.5252734847615033,
       "product_max_demand": 14.375,
       "product_record_count": 90
+    },
+    "22e22dcd-c0c0-4335-8cc0-0dc0eec23cc7": {
+      "product_mean_demand": 1.8166666666666667,
+      "product_std_demand": 1.3353110332636198,
+      "product_max_demand": 5.0,
+      "product_record_count": 60
     },
     "23232323-2323-2323-2323-232323232323": {
       "product_mean_demand": 2.319615912208505,
@@ -353,10 +363,16 @@
       "product_record_count": 729
     },
     "30fd2d08-ea93-4815-8850-9cb6edafb7b8": {
-      "product_mean_demand": 5.5,
-      "product_std_demand": 2.5,
-      "product_max_demand": 8.0,
+      "product_mean_demand": 6.75,
+      "product_std_demand": 0.75,
+      "product_max_demand": 7.5,
       "product_record_count": 2
+    },
+    "312e7cba-c423-4775-a264-b6fe6a2298be": {
+      "product_mean_demand": 2.3114754098360657,
+      "product_std_demand": 1.509977565858289,
+      "product_max_demand": 5.0,
+      "product_record_count": 61
     },
     "37a0d9b6-e6d0-4c57-89b9-a7727cdf75ea": {
       "product_mean_demand": 0.6514522821576764,
@@ -413,10 +429,10 @@
       "product_record_count": 727
     },
     "62f9c2d9-9eeb-4098-a080-b8b61890d855": {
-      "product_mean_demand": 0.7178082191780822,
-      "product_std_demand": 1.3137150569630194,
+      "product_mean_demand": 0.71939477303989,
+      "product_std_demand": 1.315841754793889,
       "product_max_demand": 8.0,
-      "product_record_count": 730
+      "product_record_count": 727
     },
     "6756802d-f100-40d2-850d-984869fb846e": {
       "product_mean_demand": 0.9813019390581718,
@@ -431,9 +447,9 @@
       "product_record_count": 727
     },
     "6fdd1f84-b4c2-49a7-b5d7-5108eddcd484": {
-      "product_mean_demand": 1.2248275862068965,
-      "product_std_demand": 2.383955884643979,
-      "product_max_demand": 11.0,
+      "product_mean_demand": 1.2648275862068965,
+      "product_std_demand": 2.672762513399218,
+      "product_max_demand": 34.0,
       "product_record_count": 725
     },
     "71d5ba16-ed78-45c5-9ef2-0704a4b3224a": {
@@ -441,6 +457,12 @@
       "product_std_demand": 1.0316092829766985,
       "product_max_demand": 6.0,
       "product_record_count": 721
+    },
+    "7fdf2af8-aadc-416c-b2c6-bc50c76f58dc": {
+      "product_mean_demand": 2.19672131147541,
+      "product_std_demand": 1.502126057567909,
+      "product_max_demand": 5.0,
+      "product_record_count": 61
     },
     "805121c6-0079-47ed-a04c-875d9984aaff": {
       "product_mean_demand": 0.7252747252747253,
@@ -455,10 +477,10 @@
       "product_record_count": 728
     },
     "8254cb66-81b2-4677-86aa-4eeaaac856ca": {
-      "product_mean_demand": 1.2212328767123288,
-      "product_std_demand": 2.6112299338982474,
+      "product_mean_demand": 1.2232142857142858,
+      "product_std_demand": 2.6144089530641246,
       "product_max_demand": 24.0,
-      "product_record_count": 730
+      "product_record_count": 728
     },
     "862b229b-ecb8-4616-856b-d7abd04eeb20": {
       "product_mean_demand": 0.7044198895027625,
@@ -485,10 +507,10 @@
       "product_record_count": 718
     },
     "a3135059-4d81-4036-8be9-ea24e0540025": {
-      "product_mean_demand": 1.0,
-      "product_std_demand": 1.7213553658340384,
+      "product_mean_demand": 1.0013717421124828,
+      "product_std_demand": 1.7233165094807612,
       "product_max_demand": 10.0,
-      "product_record_count": 731
+      "product_record_count": 729
     },
     "ad4fa7e4-7f9d-4313-b9e6-49d3a32d5d61": {
       "product_mean_demand": 0.5761316872427984,
@@ -533,34 +555,40 @@
       "product_record_count": 729
     },
     "d0785269-776d-4660-8d38-01262dc875be": {
-      "product_mean_demand": 0.49246575342465754,
-      "product_std_demand": 0.9093943202203816,
+      "product_mean_demand": 0.49653739612188363,
+      "product_std_demand": 0.9129275786375318,
       "product_max_demand": 5.5,
-      "product_record_count": 730
+      "product_record_count": 722
+    },
+    "dc87353c-fd08-47bc-88f1-f026b4674ae5": {
+      "product_mean_demand": 2.1311475409836067,
+      "product_std_demand": 1.260697306867566,
+      "product_max_demand": 5.0,
+      "product_record_count": 61
     },
     "e062cc17-5272-4682-866f-bbc67aa8d06b": {
-      "product_mean_demand": 0.5486301369863014,
-      "product_std_demand": 0.9672894129508657,
+      "product_mean_demand": 0.5495185694635488,
+      "product_std_demand": 0.9687108604148668,
       "product_max_demand": 5.5,
-      "product_record_count": 730
+      "product_record_count": 727
     },
     "ebafde27-a493-49b8-b6e9-15fce8a90d8f": {
-      "product_mean_demand": 0.5986301369863014,
-      "product_std_demand": 1.0941304360754054,
+      "product_mean_demand": 0.6055555555555555,
+      "product_std_demand": 1.0995439570932337,
       "product_max_demand": 6.5,
-      "product_record_count": 730
+      "product_record_count": 720
     },
     "f5d2be74-49ff-4b6d-8d3d-6a1c5051604e": {
-      "product_mean_demand": 0.9842681258549931,
-      "product_std_demand": 1.7734433583695839,
+      "product_mean_demand": 0.98559670781893,
+      "product_std_demand": 1.7754996072058322,
       "product_max_demand": 8.5,
-      "product_record_count": 731
+      "product_record_count": 729
     },
     "f8916439-aca0-45df-a7c9-6cecca798fa9": {
-      "product_mean_demand": 0.9904240766073872,
-      "product_std_demand": 1.7831990529850255,
+      "product_mean_demand": 1.0,
+      "product_std_demand": 1.7908276611420086,
       "product_max_demand": 10.0,
-      "product_record_count": 731
+      "product_record_count": 722
     },
     "fe1bea41-cc36-4e96-a6d1-9fae1e219040": {
       "product_mean_demand": 0.9682320441988951,
@@ -576,11 +604,11 @@
     }
   },
   "category_stats": {
-    "0": 1.2557485628592853,
-    "1": 0.8328230251071648,
-    "2": 1.2512310419539099,
-    "3": 0.8322573817335168,
-    "4": 1.6951099089816246,
-    "5": 1.3687120555073722
+    "0": 1.2609559279950342,
+    "1": 0.8462006079027355,
+    "2": 1.2523908113970226,
+    "3": 0.8504545929564218,
+    "4": 1.6966603627611105,
+    "5": 1.375869817338359
   }
 }

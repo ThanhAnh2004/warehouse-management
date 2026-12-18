@@ -255,14 +255,14 @@ export class StockService implements OnModuleInit {
     }
 
     const zoneNames: Record<string, string> = {
-      [ZoneType.HIGH_VAL]: 'Khu Thiết Bị Công Nghệ',
-      [ZoneType.LARGE_APPLIANCE]: 'Khu Tivi & Điện Lạnh Cỡ Lớn',
-      [ZoneType.ACCESSORIES]: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
-      'ZONE-SERVICE-RMA': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
-      'ZONE-ESD-TEMP': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
+      [ZoneType.HIGH_VAL]: 'Khu Nhặt Hàng Nhanh (Công Nghệ Giá Trị Cao)',
+      [ZoneType.LARGE_APPLIANCE]: 'Khu Luân Chuyển Vừa (Điện Máy & Điện Lạnh Cỡ Lớn)',
+      [ZoneType.ACCESSORIES]: 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)',
+      'ZONE-SERVICE-RMA': 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)',
+      'ZONE-ESD-TEMP': 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)',
     };
 
-    const zoneLabel = candidate ? (zoneNames[candidate.zone] || candidate.zone) : 'Khu Phụ Kiện, Linh Kiện & Bảo Hành';
+    const zoneLabel = candidate ? (zoneNames[candidate.zone] || candidate.zone) : 'Khu Mật Độ Cao (Phụ Kiện & Kỹ Thuật)';
 
     return {
       productId,
@@ -880,16 +880,16 @@ export class StockService implements OnModuleInit {
           : allocations.map((a) => `${a.location} (${a.quantity})`).join(', ');
 
       // Xác định phân khu ưu tiên theo kệ vật lý đầu tiên
-      let zone = 'Khu Thiết Bị Công Nghệ';
+      let zone = 'Khu Nhặt Hàng Nhanh';
       const firstPhysicalAlloc = allocations.find((a) => validLocMap.has(a.location));
       const locMeta = firstPhysicalAlloc ? validLocMap.get(firstPhysicalAlloc.location) : undefined;
       if (locMeta && locMeta.zone) {
         zone =
           locMeta.zone === ZoneType.HIGH_VAL
-            ? 'Khu Thiết Bị Công Nghệ'
+            ? 'Khu Nhặt Hàng Nhanh'
             : locMeta.zone === ZoneType.LARGE_APPLIANCE
-            ? 'Khu Tivi & Điện Lạnh Cỡ Lớn'
-            : 'Khu Phụ Kiện, Linh Kiện & Bảo Hành';
+            ? 'Khu Luân Chuyển Vừa'
+            : 'Khu Mật Độ Cao';
       }
 
       return { success: true, locationCode, zone, allocations };
